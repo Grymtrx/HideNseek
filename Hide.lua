@@ -1,15 +1,12 @@
 -- Hides the things that give hiders away, and puts every player's own settings back afterwards.
---
--- db.saved holds the player's own settings. db.changed is true while ours are in their place, and nothing is
--- saved then, so our settings can never be mistaken for theirs.
 
 local _, ns = ...
-local Ask = ns.Ask
 
 local Hide = {}
 ns.Hide = Hide
 
-local SETTINGS = { "nameplateShowFriendlyPlayers", "nameplateShowFriends", "UnitNameFriendlyPlayerName" }
+local NAMES = { "nameplateShowFriendlyPlayers", "nameplateShowFriends", "UnitNameFriendlyPlayerName" }
+local settings = ns.Settings.New("saved", "changed", NAMES)
 local MAP_FRAMES = { "Minimap", "MinimapCluster" }
 -- Protected: addons can't touch these in combat, so the game is given a rule to hide them by.
 local GROUP_FRAMES = { "CompactRaidFrameManager", "CompactRaidFrameContainer", "CompactPartyFrame", "PartyFrame" }
@@ -21,34 +18,11 @@ local cover
 
 function Hide.Load(saved)
     db = saved
-end
-
-local function read(name)
-    local value = Ask(C_CVar.GetCVar, name)
-    return type(value) == "string" and value or nil
+    settings:Load(saved)
 end
 
 function Hide.Save()
-    if db.changed then
-        return
-    end
-    db.saved = {}
-    for _, name in ipairs(SETTINGS) do
-        db.saved[name] = read(name)
-    end
-end
-
--- Returns true if every setting is the player's own again.
-local function settingsBack()
-    local all = true
-    for name, value in pairs(db.saved or {}) do
-        pcall(C_CVar.SetCVar, name, value)
-        all = all and read(name) == value
-    end
-    if all then
-        db.changed = nil
-    end
-    return all
+    settings:Save()
 end
 
 local function coverMap()
@@ -90,9 +64,8 @@ function Hide.Apply()
     end
     waiting = nil
     Hide.Save()
-    db.changed = true
-    for name in pairs(db.saved) do
-        pcall(C_CVar.SetCVar, name, "0")
+    for _, name in ipairs(NAMES) do
+        settings:Set(name, "0")
     end
     active = true
     -- Kept through a reload: right after one, the raid frames might not be up yet, and would look unused.
@@ -115,14 +88,14 @@ end
 
 function Hide.Restore()
     waiting = nil
-    if not active and not db.changed then
+    if not active and not settings:Changed() then
         db.shown = nil
         return
     elseif InCombatLockdown() then
         waiting = "restore"
         return
     end
-    settingsBack()
+    settings:Restore()
     if active then
         active = false
         eachFrame(MAP_FRAMES, function(frame, name)
@@ -145,9 +118,7 @@ end
 
 -- An addon that gets unticked in the AddOns list never runs again, so it leaves nothing changed behind.
 function Hide.Logout()
-    if db.changed then
-        settingsBack()
-    end
+    settings:Restore()
 end
 
 function Hide.CombatEnded()

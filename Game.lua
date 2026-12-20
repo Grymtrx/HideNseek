@@ -177,6 +177,11 @@ local function change(guid, role, rev, reason, by, own)
         sendStatus(true)
     end
     say(Announce.Change(Roster.Name(guid), reason, Roster.Name(by)))
+    if reason == "found" then
+        ns.Sound.Play("found")
+    elseif Announce.IsCheat(reason) then
+        ns.Sound.Play("cheat")
+    end
     return true
 end
 
@@ -191,6 +196,7 @@ local function drop()
     ns.Watch.Reset()
     ns.Blackout.Hide()
     ns.Hide.Restore()
+    ns.Sound.Quiet()
 end
 
 local function begin(start)
@@ -209,6 +215,7 @@ local function finish(result)
     ns.Watch.Reset()
     ns.Blackout.Hide()
     ns.Hide.Restore()
+    ns.Sound.Finish(result ~= "stopped")
     if result == "seekers" then
         say("Every hider has been found. The seekers win!")
     elseif result == "hiders" then
@@ -418,6 +425,7 @@ function Game.Caught(kind, hider)
     lastCaught = GetTime()
     Net.Send("CAUGHT", true, "CAUGHT", r.id, kind, hider)
     say(Announce.Caught(Roster.Name(Roster.Me()), kind, Roster.Name(hider)))
+    ns.Sound.Play("cheat")
 end
 
 function Game.Break(reason)
@@ -576,6 +584,7 @@ end
 function handlers.CAUGHT(roundId, sender, kind, hider)
     if r and r.id == roundId and playing() then
         say(Announce.Caught(Roster.Name(sender), kind, Roster.Name(hider)))
+        ns.Sound.Play("cheat")
     end
 end
 
@@ -736,8 +745,10 @@ local function enter(phase)
     ns.Watch.Reset()
     if phase == "hiding" and not back then
         say(("Hide! The seekers come looking in %d seconds."):format(C.HIDE_TIME))
+        ns.Sound.Play("hide")
     elseif phase == "seeking" and not back then
         say(("Ready or not, here they come! Hiders: %d. Seekers: %d."):format(hiders, seekers))
+        ns.Sound.Play("release")
     elseif phase == "settling" then
         nextBeat = now() + math.random(0, 2) -- everyone says where they ended up
     end
@@ -745,11 +756,12 @@ end
 
 local function tickPlaying()
     local phase = Game.Phase()
-    if phase ~= lastPhase then
-        enter(phase)
-    end
     if Game.MyRole() and Game.MyRole() ~= "X" then
         ns.Hide.Apply()
+        ns.Sound.Update(phase, Round.Left(r, now()))
+    end
+    if phase ~= lastPhase then
+        enter(phase)
     end
     if phase == "hiding" and Game.MyRole() == "S" and r.players[Roster.Me()].rev == 0 then
         ns.Blackout.Show(Round.Left(r, now()), now() - r.start > 3)
@@ -815,6 +827,7 @@ function Game.Arrived(justLoaded)
     end
     if not playing() then
         ns.Hide.Restore()
+        ns.Sound.Arrived()
     end
     if justLoaded then
         askWhatsGoingOn()

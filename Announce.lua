@@ -19,6 +19,10 @@ local CHEATS = {
     invisible = "went invisible",
 }
 
+function Announce.IsCheat(reason)
+    return CHEATS[reason] ~= nil
+end
+
 -- What a change to a player sounds like, or nil for one nobody needs to hear about.
 function Announce.Change(name, reason, byName)
     if CHEATS[reason] then

@@ -19,6 +19,7 @@ local jobs = {
         ns.Net.Flush()
         ns.Watch.Tick()
         ns.Announce.Tick()
+        ns.Sound.Tick()
     end),
     every(0.2, function() ns.Window.Refresh() end),
     every(0.5, function()
@@ -36,13 +37,17 @@ function on.ADDON_LOADED(name)
     end
     HideNseekCharDB = HideNseekCharDB or {}
     ns.Hide.Load(HideNseekCharDB)
+    ns.Sound.Load(HideNseekCharDB)
     ns.Game.Load(HideNseekCharDB)
     C_ChatInfo.RegisterAddonMessagePrefix(ns.Net.PREFIX)
     loaded = true
 end
 
 function on.PLAYER_ENTERING_WORLD(login, reload) ns.Game.Arrived(login or reload) end
-function on.PLAYER_LOGOUT() ns.Hide.Logout() end
+function on.PLAYER_LOGOUT()
+    ns.Hide.Logout()
+    ns.Sound.Logout()
+end
 function on.PLAYER_REGEN_ENABLED() ns.Hide.CombatEnded() end
 function on.GROUP_ROSTER_UPDATE() ns.Roster.Update() end
 function on.GLOBAL_MOUSE_DOWN() ns.Watch.MouseDown() end
@@ -89,11 +94,17 @@ SlashCmdList.HIDENSEEK = function(text)
         ns.Game.SetOn(false)
         ns.Print(InCombatLockdown() and "off. Your own settings come back when combat ends."
             or "off. Your own settings are back.")
+    elseif command == "sound" then
+        if rest ~= "on" and rest ~= "off" then
+            return ns.Print("sound is " .. (ns.Sound.On() and "on" or "off") .. ". Type /hns sound on, or /hns sound off.")
+        end
+        ns.Sound.SetOn(rest == "on")
+        ns.Print("sound " .. rest .. ".")
     elseif command == "stop" then
         ns.Window.Report(ns.Game.Stop())
     elseif command == "undo" then
         ns.Window.Report(ns.Game.Undo(rest))
     else
-        ns.Print("/hns opens the window. Also: /hns on, /hns off, /hns stop, /hns undo Name.")
+        ns.Print("/hns opens the window. Also: /hns on, /hns off, /hns sound on or off, /hns stop, /hns undo Name.")
     end
 end

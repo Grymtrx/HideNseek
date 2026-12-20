@@ -645,6 +645,133 @@ def test_protected_frames_are_left_alone_in_combat():
     assert not raid[1].hidden()
 
 
+# ---------------------------------------------------------------- music and sounds
+
+HIDE_SOUND, GONG, LAUGH, CTHUN, FANFARE, GOLD = 569423, 565564, 551682, 546623, 567495, 567413
+PLAYLIST, VOODOO = {53234, 53235, 53232, 53217, 539003}, 53254
+OWN_SOUND = ("0", "1", "0.20999999642372", "0.9")
+
+
+def sounds(client):
+    return [s.file for s in as_list(client.stub.sounds)]
+
+
+def sliders(client):
+    c = client.stub.cvars
+    return c.Sound_EnableMusic, c.Sound_EnableSFX, c.Sound_MusicVolume, c.Sound_SFXVolume
+
+
+def test_a_round_has_its_sounds():
+    raid = Raid()
+    for client in raid.all():
+        assert sounds(client) == [HIDE_SOUND]
+        assert sliders(client) == ("1", "1", "0.30", "0.30")
+        assert client.stub.music in PLAYLIST
+        assert as_list(client.stub.sounds)[0].volume == "0.30"
+    raid.seek()
+    raid.catch(0, 1)
+    raid.run(5)
+    raid[0].target(raid.ids[2], "tar")
+    raid.run(1)
+    raid[3].stub.flags.mounted = True
+    raid.run(7)
+    for client in raid.all():
+        assert sounds(client) == [HIDE_SOUND, GONG, LAUGH, CTHUN, CTHUN]
+
+
+def test_the_playlist_is_shuffled_without_repeats():
+    raid = Raid()
+    raid.run(HIDE + SEEK - 60)
+    for client in raid.all():
+        tracks = as_list(client.stub.tracks)
+        files = [t.file for t in tracks]
+        assert set(files[:5]) == PLAYLIST and set(files) == PLAYLIST
+        assert all(a != b for a, b in zip(files, files[1:]))
+        assert 39 < tracks[1].at - tracks[0].at < 86
+    assert len({tuple(t.file for t in as_list(c.stub.tracks)) for c in raid.all()}) > 1
+
+
+def test_the_last_thirty_seconds_fade_into_voodoo_then_the_fanfare():
+    raid = Raid()
+    raid.run(raid.lead.round.start + HIDE + SEEK - 31 - raid.server)
+    assert raid[1].stub.music in PLAYLIST
+    raid.run(2.5)
+    assert float(raid[1].stub.cvars.Sound_MusicVolume) < 0.25
+    raid.run(4)
+    assert raid[1].stub.music == VOODOO and raid[1].stub.cvars.Sound_MusicVolume == "0.30"
+    assert as_list(raid[1].stub.tracks)[-1].volume == "0.00"  # it started silent
+    raid.run(31)
+    assert raid[1].result() == "hiders" and raid[1].stub.music is None
+    raid.run(3)
+    assert sounds(raid[1])[-2:] == [FANFARE, GOLD]
+    assert sliders(raid[1])[3] == "0.30"  # still playing
+    raid.run(12)
+    assert sliders(raid[1]) == OWN_SOUND
+
+
+def test_the_fanfare_waits_for_the_last_laugh():
+    raid = Raid(count=2)
+    raid.seek()
+    raid.catch(0, 1)
+    raid.run(8)
+    laugh, fanfare, gold = as_list(raid[1].stub.sounds)[-3:]
+    assert (laugh.file, fanfare.file, gold.file) == (LAUGH, FANFARE, GOLD)
+    assert fanfare.at - laugh.at > 3.5
+
+
+@pytest.mark.parametrize("command", ["stop", "off", "sound off"])
+def test_stopping_is_quiet_at_once(command):
+    raid = Raid()
+    raid.lead.slash(command)
+    raid.run(1)
+    assert sliders(raid.lead) == OWN_SOUND and raid.lead.stub.music is None
+    assert FANFARE not in sounds(raid.lead)
+
+
+def test_sound_off_stays_off():
+    raid = Raid(start=False)
+    raid[1].slash("sound off")
+    raid[2].stub.cvars.Sound_EnableAllSound = "0"
+    raid.open()
+    raid.ready()
+    raid.run(5)
+    for i in (1, 2):
+        assert sounds(raid[i]) == [] and sliders(raid[i]) == OWN_SOUND and raid[i].stub.music is None
+        assert raid[i].hidden()
+
+
+def test_own_volume_comes_back_after_logging_out():
+    raid = Raid()
+    raid.run(5)
+    away = raid.log_out(1)
+    assert sliders(away) == OWN_SOUND and away.stub.music is None
+    raid.log_in(1, away)
+    raid.run(2)
+    assert sliders(raid[1])[2] == "0.30" and raid[1].stub.music in PLAYLIST
+    assert sounds(raid[1]) == []  # the stealth sound isn't repeated
+    raid[1].stub.cvarsLocked = True
+    crashed = raid.log_out(1)  # the game kept our volume
+    raid.now += 5000
+    raid.server += 5000
+    raid.log_in(1, crashed)
+    assert sliders(raid[1]) == OWN_SOUND
+
+
+def test_a_new_round_during_the_fanfare():
+    raid = Raid(count=2)
+    raid.seek()
+    raid.catch(0, 1)
+    raid.run(5)
+    assert raid.lead.ns.Game.Open() is None
+    raid.run(1)
+    raid.ready()
+    raid.run(20)
+    assert raid.lead.phase == "hiding" and raid.lead.stub.music in PLAYLIST
+    assert sliders(raid.lead)[2:] == ("0.30", "0.30")
+    raid.lead.slash("stop")
+    assert sliders(raid.lead) == OWN_SOUND
+
+
 # ---------------------------------------------------------------- windows
 
 

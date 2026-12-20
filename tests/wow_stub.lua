@@ -3,7 +3,11 @@
 
 STUB = {
     now = 1000, server = 500000, raid = {}, frames = {}, printed = {}, chat = {}, out = {}, notices = {},
-    cvars = { nameplateShowFriendlyPlayers = "1", UnitNameFriendlyPlayerName = "1" },
+    cvars = {
+        nameplateShowFriendlyPlayers = "1", UnitNameFriendlyPlayerName = "1", Sound_EnableAllSound = "1",
+        Sound_EnableMusic = "0", Sound_EnableSFX = "1", Sound_MusicVolume = "0.20999999642372", Sound_SFXVolume = "0.9",
+    },
+    sounds = {}, tracks = {},
     combat = false, buffs = {}, flags = {}, protectedTouched = {},
 }
 
@@ -126,6 +130,17 @@ function RegisterStateDriver(frame) touch(frame) frame.shown = false end
 function UnregisterStateDriver(frame) touch(frame) end
 function RaidNotice_AddMessage(_, text) table.insert(STUB.notices, text) end
 function PlaySound() end
+function PlaySoundFile(file, channel)
+    assert(channel == "SFX")
+    table.insert(STUB.sounds, { file = file, at = STUB.now, volume = STUB.cvars.Sound_SFXVolume })
+    return true, #STUB.sounds
+end
+function StopSound() end
+function PlayMusic(file)
+    STUB.music = file
+    table.insert(STUB.tracks, { file = file, at = STUB.now, volume = STUB.cvars.Sound_MusicVolume })
+end
+function StopMusic() STUB.music = nil end
 function strtrim(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end
 function print(text) table.insert(STUB.printed, text) end
 

@@ -10,6 +10,10 @@ ns.Config = {
     SEEK_TIME = 600,
     FIND_YARDS = 5,
     SEEKER_SHARE = 2 / 5, -- random teams: two seekers and three hiders in every five
+    VOLUME = 0.3,         -- music and effects sliders during a round, 0 to 1
+    MUSIC_FADE = 2,       -- fading out, and then the same again fading in
+    FINAL_TIME = 30,      -- the music changes when this much is left
+
     WARNING = 5,          -- a hider has this long to stop breaking a rule
     HIDER_AWAY = 60,      -- a hider who logs out has this long to come back
     SEEKER_QUIET = 30,    -- a seeker's addon silent this long is announced

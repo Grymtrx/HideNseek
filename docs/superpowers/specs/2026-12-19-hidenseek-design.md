@@ -229,12 +229,23 @@ the leader or an assistant for an undo. Ignore messages from other rounds or fro
 
 `/i` isn't used, because it only works in instance groups.
 
+## Music and sounds
+
+Added in 1.3.0, all from the game's own files: Rogue Stealth when hiding begins, Troll Gong when seekers are
+released, a shuffled playlist during the round, Headless Horseman's laugh for a find, C'Thun for cheating, a
+fade into Zul'Gurub Voodoo for the last 30 seconds, then Horde Victory Fanfare and Loot Gold for the winners.
+
+Music and effects play at 30%. Addons can only move the player's own sliders, so those are saved, borrowed for
+the round, and put back after the fanfare. All sound off stays off, and `/hns sound off` opts out
+**(my call)**. A stopped round gets no fanfare **(my call)**.
+
 ## Commands
 
 | Command | Does |
 |---|---|
 | `/hns` | Opens the window |
 | `/hns on`, `/hns off` | Turns the addon on or off for you. Off restores your settings |
+| `/hns sound on`, `/hns sound off` | Music and sounds, for you only |
 | `/hns stop` | Ends the round (leader or assistant) |
 | `/hns undo Name` | Reverses a wrong call (leader or assistant) |
 

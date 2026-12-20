@@ -2,14 +2,16 @@
 ## Title: HideNseek
 ## Notes: Hide and seek for your raid. Type /hns. It changes nothing until you turn it on.
 ## Author: Greymatter (Grymtrx)
-## Version: 1.2.0
+## Version: 1.3.0
 ## SavedVariablesPerCharacter: HideNseekCharDB
 
 Config.lua
 Round.lua
 Net.lua
 Roster.lua
+Settings.lua
 Hide.lua
+Sound.lua
 Blackout.lua
 Announce.lua
 Watch.lua
