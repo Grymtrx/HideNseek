@@ -15,6 +15,8 @@ Everyone playing needs it. Nobody has to be in the same guild, and everyone stay
 3. Move it into `World of Warcraft\_forever_\Interface\AddOns`, so that `AddOns\HideNseek\HideNseek.toc` exists.
 4. Restart WoW, and check **HideNseek** is ticked under **AddOns**.
 
+**To update:** replace the `HideNseek` folder with the new one, and type `/reload`. Everyone playing needs a matching version. If yours is too old, the ready check shows `old version` beside your name.
+
 **To work on it:** link this folder into the game instead. In PowerShell:
 
 ```powershell
@@ -26,11 +28,13 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 ## Play
 
 1. Get everyone into one raid, standing near each other.
-2. The raid leader or an assistant types `/hns`, and turns it on.
+2. The raid leader or an assistant types `/hns` and clicks **Turn on**.
 3. Click **Open ready check**. Teams are random. Everyone clicks **Ready**, which also turns the addon on for them.
 4. Hiders get 30 seconds. Seekers see a black screen.
 5. Seekers have 10 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
-6. Hiders still hidden at 0:00 win.
+6. Hiders still hidden at 0:00 win. If everyone's found, the seekers win.
+
+Hiders can move whenever they like, on foot. Seekers can click a hider from further away: it counts once they get within 5 yards, if that hider is still their target.
 
 Random teams are about two seekers to three hiders, with at least one of each, and new ones are dealt every round. The person starting it can press **Shuffle** to deal again, or click a name to change it. If they pick any seekers before opening the ready check, those teams are used instead.
 
@@ -77,6 +81,7 @@ The tests can't check these. Try them in your first round:
 - [ ] Stealth and Shadowmeld show the hider a warning
 - [ ] `/follow` on a hider is called out
 - [ ] Druid travel form doesn't count as a mount
+- [ ] 5 yards feels right for a find (`FIND_YARDS` in `Config.lua`)
 - [ ] Everyone's score matches
 
 ## Tests
