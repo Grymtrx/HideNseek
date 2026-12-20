@@ -1,3 +1,5 @@
+![Hide N Seek: Booty Bay Cartel game night](docs/banner.png)
+
 # HideNseek
 
 Hide and seek for your raid in WoW Forever. The addon hides the minimap and everything else that gives hiders away, calls out cheaters, and keeps score.
@@ -6,7 +8,12 @@ Everyone playing needs it. Nobody has to be in the same guild, and everyone stay
 
 ## Install
 
-**To play:** unzip `HideNseek.zip` into `World of Warcraft\_forever_\Interface\AddOns`, restart WoW, and check **HideNseek** is ticked under **AddOns**.
+**To play:**
+
+1. On GitHub, click **Code > Download ZIP**, and unzip it.
+2. Rename the `HideNseek-main` folder to `HideNseek`. The game won't load it otherwise.
+3. Move it into `World of Warcraft\_forever_\Interface\AddOns`, so that `AddOns\HideNseek\HideNseek.toc` exists.
+4. Restart WoW, and check **HideNseek** is ticked under **AddOns**.
 
 **To work on it:** link this folder into the game instead. In PowerShell:
 
@@ -14,7 +21,7 @@ Everyone playing needs it. Nobody has to be in the same guild, and everyone stay
 New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\HideNseek" -Target "C:\Git\HideNseek"
 ```
 
-`.\package.ps1` makes a new `HideNseek.zip`.
+`.\package.ps1` makes `HideNseek.zip`, with the folder already named and only the files the game needs. Unzip it straight into `AddOns`.
 
 ## Play
 
