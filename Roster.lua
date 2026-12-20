@@ -112,7 +112,8 @@ function Roster.Within(guid, yards)
     if x1 and y1 and x2 and y2 then
         return map1 == map2 and (x1 - x2) ^ 2 + (y1 - y2) ^ 2 <= yards * yards
     end
-    -- Positions are hidden, so use the game's duel range, about the same. It isn't allowed in combat.
+    -- Positions are hidden, so use the game's duel range: 8 to 10 yards, but better than no finds at
+    -- all. It isn't allowed in combat.
     if InCombatLockdown() then
         return false
     end

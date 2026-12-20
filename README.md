@@ -29,7 +29,7 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 2. The raid leader or an assistant types `/hns`, and turns it on.
 3. Click **Open ready check**. Teams are random. Everyone clicks **Ready**, which also turns the addon on for them.
 4. Hiders get 30 seconds. Seekers see a black screen.
-5. Seekers have 10 minutes. Click a hider's character within 8 yards to find them, and they become a seeker.
+5. Seekers have 10 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
 6. Hiders still hidden at 0:00 win.
 
 Random teams are about two seekers to three hiders, with at least one of each, and new ones are dealt every round. The person starting it can press **Shuffle** to deal again, or click a name to change it. If they pick any seekers before opening the ready check, those teams are used instead.

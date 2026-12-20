@@ -113,7 +113,7 @@ Hiders can move at any time, on foot.
 **A find** needs both of these:
 
 1. The seeker targeted the hider by clicking their character in the world.
-2. The seeker is within 8 yards while that hider is still their target. Clicking from further away and
+2. The seeker is within 5 yards while that hider is still their target. Clicking from further away and
    then running up counts **(my call)**.
 
 Then the announcement goes out, "Zoe has been found by Bob!", and Zoe becomes a seeker straight away.
@@ -242,7 +242,7 @@ the leader or an assistant for an undo. Ignore messages from other rounds or fro
 
 - 17 of 17 real clicks were recognised. None of 7 other ways (`/tar`, `/tar` with the mouse resting on the
   player, raid frame clicks) read as a click.
-- Raid members' positions can be read outdoors, to a fraction of a yard. Use them for the 8 yards.
+- Raid members' positions can be read outdoors, to a fraction of a yard. Use them for the find distance.
 - The minimap, raid and party frames, nameplates and names hide and come back. The map can be covered.
 - The black screen survives the hide-interface key.
 - Raid chat, raid warnings and addon messages go out from a timer.

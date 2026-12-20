@@ -204,14 +204,14 @@ def test_a_find_reaches_everyone_and_is_posted_once():
     assert raid.agreed() == (1, 3)
 
 
-def test_eight_yards():
+def test_five_yards():
     raid = Raid()
     raid.seek()
-    raid.near(0, 1, 9)
+    raid.near(0, 1, 6)
     raid[0].target(raid.ids[1])
     raid.run(2)
     assert raid.agreed() == (3, 1)
-    raid.near(0, 1, 8)  # clicked from further away, then walked up
+    raid.near(0, 1, 5)  # clicked from further away, then walked up
     raid.run(2)
     assert raid.agreed() == (2, 2)
     raid.members[0]["map"] = 1  # same spot on another continent

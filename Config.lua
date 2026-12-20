@@ -4,11 +4,11 @@
 local _, ns = ...
 
 ns.Config = {
-    PROTOCOL = 1,
+    PROTOCOL = 2,
 
     HIDE_TIME = 30,
     SEEK_TIME = 600,
-    FIND_YARDS = 8,
+    FIND_YARDS = 5,
     SEEKER_SHARE = 2 / 5, -- random teams: two seekers and three hiders in every five
     WARNING = 5,          -- a hider has this long to stop breaking a rule
     HIDER_AWAY = 60,      -- a hider who logs out has this long to come back
