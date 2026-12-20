@@ -26,11 +26,13 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 ## Play
 
 1. Get everyone into one raid, standing near each other.
-2. The raid leader or an assistant types `/hns`, turns it on, and clicks names to pick the seekers.
-3. Click **Open ready check**. Everyone clicks **Ready**, which also turns the addon on for them.
+2. The raid leader or an assistant types `/hns`, and turns it on.
+3. Click **Open ready check**. Teams are random. Everyone clicks **Ready**, which also turns the addon on for them.
 4. Hiders get 30 seconds. Seekers see a black screen.
 5. Seekers have 10 minutes. Click a hider's character within 8 yards to find them, and they become a seeker.
 6. Hiders still hidden at 0:00 win.
+
+Random teams are about two seekers to three hiders, with at least one of each, and new ones are dealt every round. The person starting it can press **Shuffle** to deal again, or click a name to change it. If they pick any seekers before opening the ready check, those teams are used instead.
 
 The ready check says who's holding it up: `no addon`, `turned off`, `old version` or `in combat`. The person who opened it can click a name to make that player sit out. `not nearby` is only a warning: that player is far away, or possibly on another layer.
 

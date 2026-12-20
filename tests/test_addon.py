@@ -68,9 +68,13 @@ def test_far_away_only_warns_and_offline_sits_out():
 
 def test_opening_is_refused_when_it_should_be():
     raid = Raid(start=False)
-    assert "seeker" in raid.lead.ns.Game.Open()
     assert "leader" in raid[1].ns.Game.Open()
-    raid.lead.ns.Game.Cycle(raid.ids[0])
+    for guid in raid.ids:
+        raid.lead.ns.Game.Cycle(guid)
+    assert "hide" in raid.lead.ns.Game.Open()  # all seekers
+    for guid in raid.ids[1:]:
+        raid.lead.ns.Game.Cycle(guid)
+    assert "two people" in raid.lead.ns.Game.Open()  # all but one sitting out
     raid.lead.stub.flags.instance = True
     assert "world" in raid.lead.ns.Game.Open()
     raid.lead.stub.flags.instance = False
@@ -90,6 +94,51 @@ def test_cancel_and_leader_vanishing_close_the_check():
     raid.log_out(0)
     raid.run(2)
     assert all(c.phase is None for c in raid.all())
+
+
+@pytest.mark.parametrize("count,teams", [
+    (2, (1, 1)), (3, (2, 1)), (4, (2, 2)), (5, (3, 2)), (10, (6, 4)), (25, (15, 10)), (40, (24, 16)),
+])
+def test_random_teams_keep_the_ratio(count, teams):
+    raid = Raid(count=count, start=False)
+    assert raid.lead.ns.Game.Open() is None
+    raid.run(1)
+    raid.ready()
+    raid.run(3)
+    assert raid.lead.phase == "hiding" and raid.agreed() == teams
+
+
+def test_teams_are_different_each_round():
+    raid = Raid(count=10, start=False)
+    seen = set()
+    for _ in range(8):
+        assert raid.lead.ns.Game.Open() is None
+        raid.run(1)
+        raid.ready()
+        raid.run(3)
+        seen.add(tuple(i for i in range(10) if raid[i].role == "S"))
+        raid.lead.slash("stop")
+        raid.run(1)
+    assert len(seen) > 4
+
+
+def test_shuffle_button_and_changing_it_after():
+    raid = Raid(count=5, start=False)
+    raid.lead.ns.Game.Cycle(raid.ids[4])
+    raid.lead.ns.Game.Cycle(raid.ids[4])  # sitting out
+    raid.lead.slash()
+    raid.lead.stub.click("HideNseekShuffle")
+    picked = dict(raid.lead.ns.Game.setup.items())
+    assert sorted(picked.values()) == ["H", "H", "S", "S", "X"] and picked[raid.ids[4]] == "X"
+    raid.lead.stub.click("HideNseekMain")  # opens with the teams that were shown
+    raid.run(1)
+    assert {g: p.role for g, p in raid[2].round.players.items()} == picked
+    raid.lead.stub.click("HideNseekShuffle")  # again, during the ready check
+    hider = next(g for g, p in raid.lead.round.players.items() if p.role == "H")
+    raid.lead.ns.Game.Cycle(hider)
+    raid.ready()
+    raid.run(3)
+    assert raid.agreed() == (1, 3) and raid[4].role == "X"
 
 
 def test_two_ready_checks_at_once():

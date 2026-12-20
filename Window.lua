@@ -6,7 +6,7 @@ local C, Round, Roster, Game = ns.Config, ns.Round, ns.Roster, ns.Game
 local Window = {}
 ns.Window = Window
 
-local WIDTH, ROW, TOP, BOTTOM = 400, 18, 66, 48
+local WIDTH, ROW, TOP, BOTTOM = 460, 18, 66, 48
 local PER_COLUMN, MAX_ROWS = 20, 40
 
 local ICON = "|TInterface\\RaidFrame\\ReadyCheck-%s:14|t "
@@ -66,6 +66,10 @@ local function buildLobby()
         report(Game.Stop())
         Window.Refresh()
     end)
+    lobby.shuffle = ns.Button(lobby, "HideNseekShuffle", "Shuffle", 80, 24, "BOTTOMLEFT", 198, 12, function()
+        report(Game.Shuffle())
+        Window.Refresh()
+    end)
     lobby.main = ns.Button(lobby, "HideNseekMain", "", 150, 28, "BOTTOMRIGHT", -12, 10, function()
         if Game.Phase() == "ready" then
             Game.Ready()
@@ -90,7 +94,10 @@ end
 
 local function info(phase, leads)
     if phase == "ready" then
-        if Game.Starter() then
+        local hiders, seekers = Round.Count(Game.Round())
+        if hiders == 0 or seekers == 0 then
+            return "There has to be at least one hider and one seeker."
+        elseif Game.Starter() then
             return "Starts when everyone's ready. Click a name to change it: hider, seeker, sitting out."
         elseif not Game.On() then
             return Roster.Name(Game.Round().starter) .. " wants to play. Ready also turns HideNseek on for you."
@@ -104,7 +111,7 @@ local function info(phase, leads)
     elseif not IsInRaid() then
         return "Join a raid to play."
     elseif leads then
-        return "Click names to pick the seekers, then open the ready check."
+        return "Open the ready check for random teams. Or pick the seekers yourself by clicking names."
     end
     return "You're all set. Waiting for the raid leader or an assistant to start."
 end
@@ -145,6 +152,7 @@ local function refreshLobby()
     lobby.power:SetText(Game.On() and "Turn off" or "Turn on")
     lobby.stop:SetShown((checking and (Game.Starter() or leads)) or (Game.Playing() and leads) or false)
     lobby.stop:SetText(Game.Playing() and "Stop round" or "Cancel")
+    lobby.shuffle:SetShown(picking or (checking and Game.Starter()) or false)
     lobby.main:SetShown(checking or picking or false)
     local ready = checking and round.ready[Roster.Me()] == "ready"
     lobby.main:SetText(checking and (ready and "You're ready" or "Ready") or "Open ready check")

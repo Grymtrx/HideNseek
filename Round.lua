@@ -60,6 +60,31 @@ function Round.Count(r)
     return hiders, seekers
 end
 
+-- Deals everyone who isn't sitting out into random teams, always with at least one of each.
+-- Returns false if there aren't two people to deal.
+function Round.Shuffle(players)
+    local guids = {}
+    for guid, player in pairs(players) do
+        if player.role ~= "X" then
+            guids[#guids + 1] = guid
+        end
+    end
+    if #guids < 2 then
+        return false
+    end
+    table.sort(guids)
+    for i = #guids, 2, -1 do
+        local j = math.random(i)
+        guids[i], guids[j] = guids[j], guids[i]
+    end
+    local seekers = math.floor(#guids * C.SEEKER_SHARE + 0.5)
+    seekers = math.max(1, math.min(#guids - 1, seekers))
+    for i, guid in ipairs(guids) do
+        players[guid].role = i <= seekers and "S" or "H"
+    end
+    return true
+end
+
 -- Takes news about a player. Returns true if it changed anything. own is true when the news came from that
 -- player: two addons can reach the same number for different reasons, and then theirs is the right one.
 function Round.Merge(r, guid, role, rev, reason, by, own)

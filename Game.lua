@@ -17,7 +17,7 @@ local C, Round, Net, Roster, Announce = ns.Config, ns.Round, ns.Net, ns.Roster, 
 local Game = {}
 ns.Game = Game
 
-Game.setup = {} -- roles the leader picked before opening a ready check
+Game.setup = {} -- roles the leader picked for the next round. With no seekers in it, teams are random
 
 local GONE_AFTER = 5  -- out of the raid this long means they left, not that the game is still loading
 local PIECE = 180     -- characters of team list in one message
@@ -249,8 +249,10 @@ function Game.Open()
         end
     end
     local hiders, seekers = Round.Count(fresh)
-    if seekers == 0 then
-        return "pick at least one seeker first, by clicking their name"
+    if hiders + seekers < 2 then
+        return "you need at least two people to play"
+    elseif seekers == 0 then
+        Round.Shuffle(fresh.players)
     elseif hiders == 0 then
         return "somebody has to hide"
     end
@@ -274,6 +276,37 @@ function Game.Cycle(guid)
         end
     elseif not playing() then
         Game.setup[guid] = NEXT_ROLE[Game.setup[guid] or "H"]
+    end
+end
+
+-- New random teams. Before the ready check this fills in the list, so the leader can look and change it.
+-- Returns nothing, or why it can't.
+function Game.Shuffle()
+    local players
+    if Game.Phase() == "ready" then
+        if not Game.Starter() then
+            return "only the person who opened the ready check can shuffle"
+        end
+        players = r.players
+        teamDirty = GetTime()
+    else
+        players = {}
+        for _, guid in ipairs(Roster.Guids()) do
+            players[guid] = { role = Roster.Online(guid) and Game.setup[guid] or "H" }
+            if not Roster.Online(guid) then
+                players[guid].role = "X"
+            end
+        end
+    end
+    if not Round.Shuffle(players) then
+        return "you need at least two people to play"
+    end
+    if Game.Phase() ~= "ready" then
+        for guid, player in pairs(players) do
+            if Roster.Online(guid) then
+                Game.setup[guid] = player.role
+            end
+        end
     end
 end
 
@@ -650,6 +683,11 @@ local function tickReady()
         local problem, warning = Game.Problem(guid)
         if problem and not warning then
             return
+        end
+    end
+    for guid, role in pairs(Game.setup) do -- the next round gets new teams, but keep who's sitting out
+        if role ~= "X" then
+            Game.setup[guid] = nil
         end
     end
     begin(now())

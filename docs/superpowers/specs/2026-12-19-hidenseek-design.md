@@ -68,8 +68,9 @@ Installing the addon changes nothing. It has an on/off switch for each player, a
 
 ### 1. Setup
 
-The raid leader or an assistant types `/hns`, picks at least one seeker by clicking names, and opens the
-ready check.
+The raid leader or an assistant types `/hns` and opens the ready check. Teams are random: two seekers to
+three hiders, as near as the numbers allow, and always at least one of each. They can shuffle again, or
+click names to change the teams. Every round gets new teams.
 
 Setup is refused in an instance, outside a raid, or while another round is running.
 
