@@ -1,0 +1,629 @@
+"""The real addon, several copies at once, against a stand-in WoW. Needs pytest and lupa."""
+
+import random
+
+import pytest
+from raid import HIDE, SEEK, SETTLE, STEP, Client, Raid, as_list
+
+FOUND = "P1 Og has been found by P0 Og!"
+
+# ---------------------------------------------------------------- the ready check
+
+
+def test_everyone_ready_starts_hiding():
+    raid = Raid(start=False)
+    raid.open()
+    assert raid[2].phase == "ready"
+    raid.ready(but=[3])
+    raid.run(5)
+    assert raid.lead.phase == "ready"
+    raid[3].ns.Game.Ready()
+    raid.run(2)
+    assert {c.phase for c in raid.all()} == {"hiding"}
+    assert raid[0].role == "S" and raid[1].role == "H"
+    assert raid.agreed() == (3, 1)
+
+
+@pytest.mark.parametrize("setup,problem", [
+    (dict(missing=[2]), "no addon"), (dict(off=[2]), "turned off"), (dict(old=[2]), "old version"),
+])
+def test_ready_check_blocks_and_says_why(setup, problem):
+    raid = Raid(start=False, **setup)
+    raid.open()
+    raid.ready(but=[2])
+    raid.run(5)
+    assert raid.lead.phase == "ready"
+    assert raid.lead.ns.Game.Problem(raid.ids[2]) == problem
+    raid.lead.ns.Game.Cycle(raid.ids[2])  # seeker
+    raid.lead.ns.Game.Cycle(raid.ids[2])  # sitting out
+    raid.run(3)
+    assert raid.lead.phase == "hiding"
+    assert raid.lead.score() == (2, 1)
+
+
+def test_combat_blocks_the_start():
+    raid = Raid(start=False)
+    raid[1].stub.combat = True
+    raid.open()
+    raid.ready()
+    raid.run(4)
+    assert raid.lead.phase == "ready" and raid.lead.ns.Game.Problem(raid.ids[1]) == "in combat"
+    raid[1].stub.combat = False
+    raid.run(3)
+    assert raid.lead.phase == "hiding"
+
+
+def test_far_away_only_warns_and_offline_sits_out():
+    raid = Raid(start=False)
+    raid.members[1]["visible"] = False
+    raid.log_out(3)
+    raid.open()
+    raid[1].ns.Game.Ready()
+    raid.run(1)
+    assert raid.lead.ns.Game.Problem(raid.ids[1]) == ("not nearby", True)
+    raid.ready(but=[3])
+    raid.run(3)
+    assert raid.lead.phase == "hiding" and raid.agreed() == (2, 1)
+
+
+def test_opening_is_refused_when_it_should_be():
+    raid = Raid(start=False)
+    assert "seeker" in raid.lead.ns.Game.Open()
+    assert "leader" in raid[1].ns.Game.Open()
+    raid.lead.ns.Game.Cycle(raid.ids[0])
+    raid.lead.stub.flags.instance = True
+    assert "world" in raid.lead.ns.Game.Open()
+    raid.lead.stub.flags.instance = False
+    raid.lead.slash("off")
+    assert "turn HideNseek on" in raid.lead.ns.Game.Open()
+
+
+def test_cancel_and_leader_vanishing_close_the_check():
+    raid = Raid(start=False)
+    raid.open()
+    raid.lead.ns.Game.Stop()
+    raid.run(1)
+    assert all(c.phase is None for c in raid.all())
+    assert raid.lead.ns.Game.Open() is None
+    raid.run(1)
+    assert raid[1].phase == "ready"
+    raid.log_out(0)
+    raid.run(2)
+    assert all(c.phase is None for c in raid.all())
+
+
+def test_two_ready_checks_at_once():
+    raid = Raid(start=False)
+    raid.members[2]["assistant"] = True
+    raid.sync()
+    for i in (2, 0):
+        raid[i].ns.Game.Cycle(raid.ids[i])
+        assert raid[i].ns.Game.Open() is None
+    raid.run(1)
+    assert {c.round.starter for c in raid.all()} == {raid.ids[0]}
+    raid.ready()
+    raid.run(3)
+    assert raid.agreed() == (3, 1)
+
+
+def test_ready_turns_it_on():
+    raid = Raid(start=False, off=[2])
+    raid.open()
+    assert not raid[2].hidden()
+    raid[2].stub.click("HideNseekMain")
+    raid.ready(but=[2])
+    raid.run(3)
+    assert raid[2].ns.Game.On() and raid[2].phase == "hiding"
+
+
+def test_forty_players():
+    raid = Raid(count=40, seekers=3)
+    assert raid.agreed() == (37, 3)
+    raid.run(HIDE)
+    raid.catch(0, 20)
+    raid.run(2)
+    assert raid.agreed() == (36, 4)
+
+
+def test_someone_who_joins_late_sits_out():
+    raid = Raid()
+    late = "5826-0A0000FF"
+    raid.members.append(dict(guid=late, first="Late", surname="Og", online=True, leader=False, x=0.0, y=0.0))
+    raid.ids.append(late)
+    raid.sync()
+    raid.clients[late] = Client(raid, late)
+    raid.run(30)
+    assert raid[4].phase is None and not raid[4].hidden()
+    assert raid.lead.score() == (3, 1)
+
+
+# ---------------------------------------------------------------- finding
+
+
+def test_a_find_reaches_everyone_and_is_posted_once():
+    raid = Raid()
+    raid.seek()
+    raid.catch(0, 1)
+    raid.run(3)
+    assert raid.agreed() == (2, 2)
+    assert raid[1].role == "S"
+    assert raid.said.count(FOUND) == 1
+    assert set(raid.channels) == {"RAID_WARNING"}
+    assert all(FOUND not in as_list(c.stub.notices) for c in raid.all())  # the raid warning was enough
+    raid.catch(1, 2)  # and the found player can now find others
+    raid.run(2)
+    assert raid.agreed() == (1, 3)
+
+
+def test_eight_yards():
+    raid = Raid()
+    raid.seek()
+    raid.near(0, 1, 9)
+    raid[0].target(raid.ids[1])
+    raid.run(2)
+    assert raid.agreed() == (3, 1)
+    raid.near(0, 1, 8)  # clicked from further away, then walked up
+    raid.run(2)
+    assert raid.agreed() == (2, 2)
+    raid.members[0]["map"] = 1  # same spot on another continent
+    raid.catch(0, 2)
+    raid.run(2)
+    assert raid.agreed() == (2, 2)
+
+
+def test_duel_range_when_positions_are_hidden():
+    raid = Raid()
+    raid.seek()
+    raid[0].stub.noPositions = True
+    raid[0].stub.duel = False
+    raid[0].target(raid.ids[1])
+    raid.run(1)
+    assert raid.agreed() == (3, 1)
+    raid[0].stub.duel = True
+    raid.run(1)
+    assert raid.agreed() == (2, 2)
+
+
+@pytest.mark.parametrize("how", ["tar", "frame", "camera"])
+def test_cheating_by_target_is_called_out_and_never_a_find(how):
+    raid = Raid()
+    raid.seek()
+    raid.near(0, 1)
+    raid[0].target(raid.ids[1], how)
+    raid.run(4)
+    assert raid.agreed() == (3, 1)
+    assert raid.said.count("P0 Og cheated: targeted P1 Og without clicking them!") == 1
+    raid[0].target(raid.ids[1], how)  # within ten seconds: no flood
+    raid.run(1)
+    assert len(raid.about("cheated")) == 1
+
+
+def test_an_unclear_click_is_neither_a_find_nor_an_accusation():
+    raid = Raid()
+    raid.seek()
+    raid.near(0, 1)
+    raid[0].target(raid.ids[1], "near")
+    raid.run(4)
+    assert raid.agreed() == (3, 1) and not raid.about("cheated")
+
+
+def test_targeted_before_seeking_needs_a_click():
+    raid = Raid()
+    raid.near(0, 1)
+    raid[0].target(raid.ids[1], "tar")  # while the screen is black
+    raid.seek()
+    raid.run(3)
+    assert raid.agreed() == (3, 1) and not raid.about("cheated")
+    s = raid[0].stub
+    s.mouseover = raid.ids[1]
+    s.fire("GLOBAL_MOUSE_DOWN")
+    s.fire("GLOBAL_MOUSE_UP")
+    raid.run(2)
+    assert raid.agreed() == (2, 2)
+
+
+def test_follow_and_focus():
+    raid = Raid()
+    raid.seek()
+    raid[0].stub.fire("AUTOFOLLOW_BEGIN", "P2-Og")
+    raid.run(11)
+    raid[0].stub.focus = raid.ids[1]
+    raid[0].stub.fire("PLAYER_FOCUS_CHANGED")
+    raid.run(1)
+    assert raid.about("cheated") == [
+        "P0 Og cheated: used /follow on P2 Og!", "P0 Og cheated: set P1 Og as focus without clicking them!"]
+
+
+def test_hiders_may_target_anyone():
+    raid = Raid()
+    raid.seek()
+    raid[1].target(raid.ids[2], "tar")
+    raid[1].target(raid.ids[0], "tar")
+    raid.run(2)
+    assert not raid.about("cheated")
+
+
+def test_two_seekers_at_once():
+    raid = Raid(count=5, seekers=2, delay=(0.1, 1.5))
+    raid.seek()
+    raid.catch(0, 3)
+    raid.catch(1, 3)
+    raid.run(6)
+    assert raid.agreed() == (2, 3)
+    assert len({c.round.players[raid.ids[3]].by for c in raid.all()}) == 1
+    assert len(raid.about("has been found")) == 1
+
+
+def test_a_hider_who_never_answers_is_still_found():
+    raid = Raid()
+    raid.seek()
+    raid[1].stub.throttled = True
+    raid[1].ns.Game.Receive = raid[1].lua.eval("function() end")
+    raid.catch(0, 1)
+    raid.run(2)
+    assert raid.lead.score() == (3, 1)
+    raid.run(2)
+    assert {raid[i].score() for i in (0, 2, 3)} == {(2, 2)}
+
+
+# ---------------------------------------------------------------- hider rules
+
+
+@pytest.mark.parametrize("flag,words", [
+    ("mounted", "got on a mount"), ("taxi", "took a flight path"), ("stealth", "used stealth"),
+    ("instance", "went into an instance"),
+])
+def test_five_second_warning_then_seeker(flag, words):
+    raid = Raid()
+    raid[1].stub.flags[flag] = True
+    raid.run(4)
+    assert raid[1].g.HideNseekAlert.shown
+    assert raid.agreed() == (3, 1)
+    raid[1].stub.flags[flag] = False
+    raid.run(2)
+    assert not raid[1].g.HideNseekAlert.shown
+    raid[1].stub.flags[flag] = True
+    raid.run(4)
+    assert raid.agreed() == (3, 1)  # a fresh five seconds
+    raid.run(3)
+    assert raid.agreed() == (2, 2)
+    assert raid.said.count(f"P1 Og cheated ({words}) and is now a seeker!") == 1
+
+
+@pytest.mark.parametrize("buff", [dict(spellId=3680, name="x"), dict(spellId=1, name="Spell 11392")])
+def test_invisibility(buff):
+    raid = Raid()
+    table = raid[1].lua.table_from
+    raid[1].stub.buffs = table([table(dict(spellId=1243, name="Fortitude")), table(buff)])
+    raid.run(7)
+    assert raid.agreed() == (2, 2)
+
+
+def test_rules_are_for_hiders_only():
+    raid = Raid()
+    raid.seek()
+    raid[0].stub.flags.mounted = True
+    raid.run(8)
+    assert raid.agreed() == (3, 1) and not raid.about("cheated")
+
+
+def test_death_swaps_but_feign_death_does_not():
+    raid = Raid()
+    raid[1].stub.flags.dead = raid[1].stub.flags.feign = True
+    raid.run(2)
+    assert raid.agreed() == (3, 1)
+    raid[1].stub.flags.feign = False
+    raid.run(2)
+    assert raid.agreed() == (2, 2)
+    assert "P1 Og died and is now a seeker." in raid.said
+
+
+# ---------------------------------------------------------------- ending
+
+
+def test_time_runs_out():
+    raid = Raid()
+    raid.seek()
+    raid.catch(0, 1)
+    raid.run(SEEK + SETTLE + 1)
+    assert {c.result() for c in raid.all()} == {"hiders"}
+    assert raid[3].winners() == ["P2 Og", "P3 Og"]
+    assert raid.said.count("Time's up! The winning hiders: P2 Og, P3 Og") == 1
+    assert not any(c.hidden() for c in raid.all())
+
+
+def test_everyone_found():
+    raid = Raid(count=2)
+    raid.seek()
+    raid.catch(0, 1)
+    raid.run(2)
+    assert {c.result() for c in raid.all()} == {"seekers"}
+    assert raid.said.count("Every hider has been found. The seekers win!") == 1
+
+
+def test_a_find_in_the_last_second_counts():
+    raid = Raid(delay=(1.5, 2))
+    raid.run(raid.lead.round.start + HIDE + SEEK - raid.server - 0.6)
+    raid.catch(0, 1)
+    raid.run(0.3)
+    assert raid.lead.phase == "seeking"
+    raid.run(SETTLE + 4)
+    assert {tuple(c.winners()) for c in raid.all()} == {("P2 Og", "P3 Og")}
+
+
+def test_a_long_list_of_winners_is_split():
+    raid = Raid(count=40)
+    for i, member in enumerate(raid.members):
+        member["first"] = f"Longishname{i}"
+    raid.sync()
+    raid.run(HIDE + SEEK + SETTLE + 3)
+    lists = raid.about("Longishname")
+    assert len(lists) > 1
+    assert sum(text.count("Longishname") for text in lists) == 39
+
+
+def test_stop():
+    raid = Raid()
+    raid[1].slash("stop")
+    raid.run(1)
+    assert raid.lead.phase == "hiding" and "leader" in raid[1].printed()
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert {c.result() for c in raid.all()} == {"stopped"}
+    assert not any(c.hidden() for c in raid.all())
+    assert raid.lead.ns.Game.Open() is None  # and another can start
+    raid.run(1)
+    assert raid[2].phase == "ready"
+
+
+# ---------------------------------------------------------------- nobody in charge
+
+
+def test_the_leader_leaving_does_not_stop_the_round():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid.log_out(0)
+    raid.members[2]["leader"], raid.members[0]["leader"] = True, False
+    raid.sync()
+    raid.run(40)
+    raid.catch(1, 3)
+    raid.run(2)
+    assert raid.agreed() == (2, 3)
+    assert raid.said.count("P3 Og has been found by P1 Og!") == 1
+    assert len(raid.about("P0 Og's HideNseek went quiet")) == 1
+    raid.run(SEEK)
+    assert {c.result() for c in raid.all()} == {"hiders"}
+
+
+def test_logging_out_has_a_minute():
+    raid = Raid()
+    raid.seek()
+    away = raid.log_out(1)
+    raid.run(45)
+    raid.log_in(1, away)
+    raid.run(30)
+    assert raid.agreed() == (3, 1)
+    away = raid.log_out(1)
+    raid.run(75)
+    assert raid.agreed() == (2, 2)
+    assert len(raid.about("P1 Og logged out")) == 1
+    raid.log_in(1, away)  # comes back still thinking they're a hider
+    raid.run(15)
+    assert raid[1].role == "S" and raid.agreed() == (2, 2)
+
+
+def test_turning_it_off_counts_as_logging_out():
+    raid = Raid()
+    raid.seek()
+    raid[1].slash("off")
+    raid.run(1)
+    assert not raid[1].hidden() and raid[1].phase is None
+    raid.run(75)
+    assert raid.lead.score() == (2, 2)
+
+
+def test_leaving_the_raid():
+    raid = Raid()
+    raid.seek()
+    leaver = raid.clients.pop(raid.ids[3])
+    del raid.members[3]
+    raid.sync()
+    raid.run(8)
+    assert raid.agreed() == (2, 1)
+    assert raid.said.count("P3 Og left the raid.") == 1
+    leaver.stub.raid = leaver.lua.table()
+    for _ in range(80):
+        leaver.stub.server += STEP
+        leaver.stub.tick(STEP)
+    assert leaver.phase is None and leaver.stub.cvars.UnitNameFriendlyPlayerName == "1"
+    assert leaver.g.Minimap.shown and not leaver.g.CompactRaidFrameManager.shown  # no raid, no raid frames
+
+
+@pytest.mark.parametrize("keep", [True, False])  # False: the game crashed and saved nothing
+def test_coming_back_mid_round(keep):
+    raid = Raid()
+    raid.seek()
+    away = raid.log_out(2, crash=not keep)
+    raid.catch(0, 1)
+    raid.run(5)
+    raid.log_in(2, away, keep)
+    raid.run(12)
+    assert raid.agreed() == (2, 2)
+    assert raid[2].role == "H" and raid[2].phase == "seeking"
+
+
+def test_reloading_does_not_clear_the_black_screen():
+    raid = Raid()
+    raid.run(5)
+    assert raid[0].g.HideNseekBlackout.alphaSet == 1
+    raid.log_in(0, raid.log_out(0))
+    raid.run(0.8)
+    assert raid[0].g.HideNseekBlackout.shown and raid[0].g.HideNseekBlackout.alphaSet == 1
+    assert raid[1].g.HideNseekBlackout is None
+    raid.run(30)
+    assert not raid[0].g.HideNseekBlackout.shown
+
+
+def test_a_long_loading_screen_is_not_everyone_else_leaving():
+    raid = Raid()
+    raid.seek()
+    me = raid.clients.pop(raid.ids[0])
+    raid.run(40)
+    me.stub.server = raid.server
+    raid.clients[raid.ids[0]] = me
+    raid.run(12)
+    assert raid.agreed() == (3, 1) and not raid.about("logged out and")
+
+
+def test_undo():
+    raid = Raid(count=12)
+    raid.seek()
+    for hider in (1, 10):
+        raid.catch(0, hider)
+        raid.run(2)
+    assert raid.agreed() == (9, 3)
+    raid[2].slash("undo P1 Og")
+    raid.lead.slash("undo p1")
+    raid.run(1)
+    assert raid.agreed() == (9, 3) and "which one" in raid.lead.printed()
+    raid.lead.slash("undo p1 og")
+    raid.run(2)
+    assert raid.agreed() == (10, 2) and raid[1].role == "H"
+    raid.catch(0, 1)  # and can be found again
+    raid.run(6)
+    assert raid.agreed() == (9, 3)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_everyone_agrees_on_a_bad_connection(seed):
+    raid = Raid(count=10, seekers=2)
+    raid.rng = random.Random(seed)
+    raid.delay, raid.lose, raid.double = (0, 2), 0.1, 0.2
+    raid.run(HIDE)
+    for n, hider in enumerate(range(2, 8)):
+        raid.catch(n % 2, hider)
+        if n % 2:
+            raid.catch(0, hider)
+        raid.run(raid.rng.uniform(3, 20))
+    raid.run(30)
+    assert raid.agreed() == (2, 8)
+    raid.run(SEEK)
+    assert {tuple(c.winners()) for c in raid.all()} == {("P8 Og", "P9 Og")}
+
+
+def test_messages_sent_too_fast_are_tried_again():
+    raid = Raid()
+    raid.seek()
+    raid[0].stub.throttled = True
+    raid.catch(0, 1)
+    raid.run(1.5)
+    raid[0].stub.throttled = False
+    raid.run(2)
+    assert raid.agreed() == (2, 2)
+
+
+# ---------------------------------------------------------------- putting settings back
+
+
+def test_turning_it_on_changes_nothing():
+    raid = Raid(start=False)
+    assert not any(c.hidden() for c in raid.all())
+    assert raid[1].g.HideNseekCharDB.saved.UnitNameFriendlyPlayerName == "1"
+    raid.open()
+    raid.run(2)
+    assert not any(c.hidden() for c in raid.all())
+
+
+def test_hidden_for_the_round_then_back():
+    raid = Raid()
+    assert all(c.hidden() for c in raid.all())
+    assert raid[1].g.HideNseekMapCover.shown
+    raid[1].g.Minimap.shown = True  # another addon brings it back
+    raid.run(1)
+    assert not raid[1].g.Minimap.shown
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert not any(c.hidden() for c in raid.all())
+    assert not raid[1].g.HideNseekMapCover.shown
+
+
+def test_logging_out_leaves_nothing_changed():
+    raid = Raid()
+    away = raid.log_out(1)  # they could untick the addon now, and it would never run again
+    assert away.stub.cvars.UnitNameFriendlyPlayerName == "1"
+    assert away.stub.cvars.nameplateShowFriendlyPlayers == "1"
+    raid.log_in(1, away)
+    raid.run(2)
+    assert raid[1].hidden()
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert not raid[1].hidden()
+
+
+def test_hidden_settings_are_never_saved_as_the_originals():
+    raid = Raid()
+    raid[1].stub.cvarsLocked = True  # the game refuses to put them back, as in combat
+    away = raid.log_out(1)
+    assert away.stub.cvars.UnitNameFriendlyPlayerName == "0"
+    raid.log_in(1, away)
+    raid.run(2)
+    for command in ("off", "on", "off"):
+        raid[1].slash(command)
+    assert not raid[1].hidden()
+
+
+def test_a_round_that_ended_while_away():
+    raid = Raid()
+    raid[1].stub.cvarsLocked = True
+    away = raid.log_out(1)
+    raid.lead.slash("stop")
+    raid.now += 5000
+    raid.server += 5000
+    raid.log_in(1, away)
+    raid.run(1)
+    assert not raid[1].hidden() and raid[1].phase is None
+
+
+def test_protected_frames_are_left_alone_in_combat():
+    raid = Raid()
+    raid[1].stub.combat = True
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert len(raid[1].stub.protectedTouched) == 0
+    assert raid[1].stub.cvars.UnitNameFriendlyPlayerName == "0"
+    raid[1].stub.combat = False
+    raid[1].stub.fire("PLAYER_REGEN_ENABLED")
+    assert not raid[1].hidden()
+
+
+# ---------------------------------------------------------------- windows
+
+
+def test_the_windows():
+    raid = Raid(start=False)
+    raid.lead.slash()
+    raid.lead.stub.click("HideNseekRow1")
+    assert "(seeker)" in raid.lead.g.HideNseekRow1.text.text
+    raid.lead.stub.click("HideNseekMain")
+    raid.run(4)
+    assert raid[1].g.HideNseekLobby.shown
+    raid[1].stub.click("HideNseekMain")
+    raid.run(1)
+    assert "Ready 1/4" in raid.lead.g.HideNseekInfo.text
+    for i in (0, 2, 3):
+        raid[i].stub.click("HideNseekMain")
+    raid.run(3)
+    assert not raid[1].g.HideNseekLobby.shown
+    assert raid[1].g.HideNseekScore.shown
+    assert raid[1].g.HideNseekClock.text.startswith("0:2")
+    raid.seek()
+    assert raid[1].g.HideNseekClock.text.startswith("9:5")
+    assert "3" in raid[1].g.HideNseekCounts.text
+    raid[1].g.HideNseekScore.Hide(raid[1].g.HideNseekScore)
+    raid.run(1)
+    assert not raid[1].g.HideNseekScore.shown  # stays closed
+    raid[1].slash()
+    raid.run(1)
+    assert raid[1].g.HideNseekScore.shown and raid[1].g.HideNseekLobby.shown
+    raid.run(SEEK + SETTLE)
+    assert raid[2].g.HideNseekRole.text == "Winners: P1 Og, P2 Og, P3 Og"

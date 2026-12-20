@@ -1,0 +1,121 @@
+-- Who is in the raid. Players are known by GUID without its "Player-" start, because names on Forever come
+-- in two parts and the game isn't consistent about how it joins them.
+
+local _, ns = ...
+local Ask = ns.Ask
+
+local Roster = {}
+ns.Roster = Roster
+
+local units, names = {}, {}
+local complete = false
+local me
+
+function Roster.Short(guid)
+    return type(guid) == "string" and guid:match("^Player%-(.+)$") or nil
+end
+
+function Roster.GUID(unit)
+    return Roster.Short(Ask(UnitGUID, unit))
+end
+
+function Roster.Me()
+    me = me or Roster.GUID("player")
+    return me
+end
+
+local function readName(unit)
+    local ok, first, surname = pcall(UnitName, unit)
+    first, surname = ns.Plain(first), ns.Plain(surname)
+    if not ok or type(first) ~= "string" or first == "" or first == UNKNOWNOBJECT then
+        return nil
+    end
+    if type(surname) == "string" and surname ~= "" then
+        return first .. " " .. surname
+    end
+    return first
+end
+
+function Roster.Update()
+    units = {}
+    local count, found = IsInRaid() and GetNumGroupMembers() or 0, 0
+    for i = 1, count do
+        local unit = "raid" .. i
+        local guid = Roster.GUID(unit)
+        if guid then
+            found = found + 1
+            units[guid] = unit
+            names[guid] = readName(unit) or names[guid]
+        end
+    end
+    complete = count > 0 and found == count
+end
+
+-- False while the game is still loading the raid, when a missing player means nothing.
+function Roster.Complete()
+    return complete
+end
+
+function Roster.Unit(guid)
+    return units[guid]
+end
+
+function Roster.Guids()
+    local guids = {}
+    for guid in pairs(units) do
+        guids[#guids + 1] = guid
+    end
+    table.sort(guids)
+    return guids
+end
+
+function Roster.Name(guid)
+    return names[guid] or "Someone"
+end
+
+function Roster.Online(guid)
+    local unit = units[guid]
+    return unit ~= nil and Ask(UnitIsConnected, unit) ~= false
+end
+
+-- False when the game can't see them: too far away, or on another layer.
+function Roster.Nearby(guid)
+    local unit = units[guid]
+    return unit ~= nil and Ask(UnitIsVisible, unit) ~= false
+end
+
+function Roster.IsLeader(guid)
+    local unit = units[guid]
+    return unit ~= nil and Ask(UnitIsGroupLeader, unit) == true
+end
+
+-- The raid leader or an assistant.
+function Roster.CanLead(guid)
+    local unit = units[guid]
+    return unit ~= nil and (Ask(UnitIsGroupLeader, unit) == true or Ask(UnitIsGroupAssistant, unit) == true)
+end
+
+local function position(unit)
+    local ok, y, x, _, map = pcall(UnitPosition, unit)
+    if ok then
+        return ns.Plain(x), ns.Plain(y), ns.Plain(map)
+    end
+end
+
+function Roster.Within(guid, yards)
+    local unit = units[guid]
+    if not unit then
+        return false
+    end
+    local x1, y1, map1 = position("player")
+    local x2, y2, map2 = position(unit)
+    if x1 and y1 and x2 and y2 then
+        return map1 == map2 and (x1 - x2) ^ 2 + (y1 - y2) ^ 2 <= yards * yards
+    end
+    -- Positions are hidden, so use the game's duel range, about the same. It isn't allowed in combat.
+    if InCombatLockdown() then
+        return false
+    end
+    local near = Ask(CheckInteractDistance, unit, 3)
+    return near == true or near == 1
+end

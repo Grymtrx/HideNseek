@@ -1,0 +1,80 @@
+# HideNseek
+
+Hide and seek for your raid in WoW Forever. The addon hides the minimap and everything else that gives hiders away, calls out cheaters, and keeps score.
+
+Everyone playing needs it. Nobody has to be in the same guild, and everyone stays in one raid.
+
+## Install
+
+**To play:** unzip `HideNseek.zip` into `World of Warcraft\_forever_\Interface\AddOns`, restart WoW, and check **HideNseek** is ticked under **AddOns**.
+
+**To work on it:** link this folder into the game instead. In PowerShell:
+
+```powershell
+New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\HideNseek" -Target "C:\Git\HideNseek"
+```
+
+`.\package.ps1` makes a new `HideNseek.zip`.
+
+## Play
+
+1. Get everyone into one raid, standing near each other.
+2. The raid leader or an assistant types `/hns`, turns it on, and clicks names to pick the seekers.
+3. Click **Open ready check**. Everyone clicks **Ready**, which also turns the addon on for them.
+4. Hiders get 30 seconds. Seekers see a black screen.
+5. Seekers have 10 minutes. Click a hider's character within 8 yards to find them, and they become a seeker.
+6. Hiders still hidden at 0:00 win.
+
+The ready check says who's holding it up: `no addon`, `turned off`, `old version` or `in combat`. The person who opened it can click a name to make that player sit out. `not nearby` is only a warning: that player is far away, or possibly on another layer.
+
+| Command | Does |
+| --- | --- |
+| `/hns` | Opens or closes the window |
+| `/hns on`, `/hns off` | Turns it on or off for you |
+| `/hns stop` | Ends the round (leader or assistant) |
+| `/hns undo Name` | Makes someone a hider again after a wrong call (leader or assistant) |
+
+## Your settings
+
+Installing it changes nothing until you turn it on. Turning it on saves your nameplate and name settings. They change when hiding starts, and go back when the round ends, when you turn it off, and whenever you log out or reload. So you can untick or delete the addon any time.
+
+Hidden during a round: minimap, world map, raid and party frames, friendly nameplates, and the names over friendly players.
+
+## The rules it enforces
+
+**Hiders** get a 5-second warning, then they're announced and become a seeker, for:
+
+- mounts and flight paths (druid forms and Ghost Wolf are fine)
+- stealth, Shadowmeld, invisibility potions and cloaking devices
+- going into an instance
+
+Dying makes you a seeker too, without the word "cheated". Logging out or turning the addon off does the same after a minute.
+
+**Seekers** are announced for targeting a hider any way except clicking their character: `/tar`, macros, raid frames, `/assist`, focus and `/follow`. It never counts as a find.
+
+It can't catch voice chat tips, second accounts, or someone who edits the addon.
+
+## How it works
+
+There's no referee. Each player's addon has the final word on that player, and every change has a number, so the newest wins on every screen. If a found hider's addon doesn't answer within 3 seconds, the find counts anyway. One addon posts to chat: the raid leader's, or the next one in line if they leave.
+
+The times and distances are in `Config.lua`. If you change one, raise `PROTOCOL` too, and give everyone the new copy.
+
+## Check in game
+
+The tests can't check these. Try them in your first round:
+
+- [ ] A fight mid-round: everything stays hidden, and comes back after the round
+- [ ] Stealth and Shadowmeld show the hider a warning
+- [ ] `/follow` on a hider is called out
+- [ ] Druid travel form doesn't count as a mount
+- [ ] Everyone's score matches
+
+## Tests
+
+They run several copies of the real addon against a stand-in for the game, with late, lost and repeated messages.
+
+```powershell
+python -m pip install pytest lupa
+python -m pytest tests
+```

@@ -1,0 +1,276 @@
+-- Two windows: the lobby (turning on, picking teams, the ready check) and the score during a round.
+
+local _, ns = ...
+local C, Round, Roster, Game = ns.Config, ns.Round, ns.Roster, ns.Game
+
+local Window = {}
+ns.Window = Window
+
+local WIDTH, ROW, TOP, BOTTOM = 400, 18, 66, 48
+local PER_COLUMN, MAX_ROWS = 20, 40
+
+local ICON = "|TInterface\\RaidFrame\\ReadyCheck-%s:14|t "
+local READY, WAITING, NOT_READY = ICON:format("Ready"), ICON:format("Waiting"), ICON:format("NotReady")
+local BLANK = "     "
+local ROLE = { H = "", S = " |cffff8040(seeker)|r", X = " |cff808080(sitting out)|r" }
+
+local WARNINGS = {
+    mounted = "GET OFF YOUR MOUNT",
+    flight = "NO FLIGHT PATHS",
+    instance = "LEAVE THE INSTANCE",
+    stealth = "LEAVE STEALTH",
+    invisible = "CANCEL YOUR INVISIBILITY",
+}
+
+local lobby, hud, alert
+local hudClosed
+
+local function report(problem)
+    if problem then
+        ns.Print(problem .. ".")
+    end
+end
+Window.Report = report
+
+---------------------------------------------------------------- the lobby
+
+local function buildLobby()
+    lobby = ns.Panel("HideNseekLobby", WIDTH, 200, "HideNseek")
+    lobby.info = lobby:CreateFontString("HideNseekInfo", "OVERLAY", "GameFontHighlight")
+    lobby.info:SetPoint("TOPLEFT", 14, -38)
+    lobby.info:SetWidth(WIDTH - 28)
+    lobby.info:SetJustifyH("LEFT")
+    lobby.rows = {}
+    for i = 1, MAX_ROWS do
+        local row = CreateFrame("Button", "HideNseekRow" .. i, lobby)
+        row:SetSize(WIDTH / 2 - 16, ROW)
+        local column = i > PER_COLUMN and 1 or 0
+        row:SetPoint("TOPLEFT", 12 + column * (WIDTH / 2 - 8), -TOP - (i - 1 - column * PER_COLUMN) * ROW)
+        row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.text:SetAllPoints()
+        row.text:SetJustifyH("LEFT")
+        row.text:SetWordWrap(false)
+        row:SetScript("OnClick", function(self)
+            if self.guid then
+                Game.Cycle(self.guid)
+                Window.Refresh()
+            end
+        end)
+        lobby.rows[i] = row
+    end
+    lobby.power = ns.Button(lobby, "HideNseekPower", "", 90, 24, "BOTTOMLEFT", 12, 12, function()
+        Game.SetOn(not Game.On())
+        Window.Refresh()
+    end)
+    lobby.stop = ns.Button(lobby, "HideNseekCancel", "Cancel", 80, 24, "BOTTOMLEFT", 110, 12, function()
+        report(Game.Stop())
+        Window.Refresh()
+    end)
+    lobby.main = ns.Button(lobby, "HideNseekMain", "", 150, 28, "BOTTOMRIGHT", -12, 10, function()
+        if Game.Phase() == "ready" then
+            Game.Ready()
+        else
+            report(Game.Open())
+        end
+        Window.Refresh()
+    end, true)
+end
+
+local function rowText(guid, role, checking)
+    local name = Roster.Name(guid)
+    if not checking then
+        return BLANK .. name .. ROLE[role]
+    end
+    local problem, warning = Game.Problem(guid)
+    local icon = role == "X" and BLANK or (not problem or warning) and READY
+        or problem == "waiting" and WAITING or NOT_READY
+    local note = problem and problem ~= "waiting" and " |cffff4040(" .. problem .. ")|r" or ""
+    return icon .. name .. ROLE[role] .. note
+end
+
+local function info(phase, leads)
+    if phase == "ready" then
+        if Game.Starter() then
+            return "Starts when everyone's ready. Click a name to change it: hider, seeker, sitting out."
+        elseif not Game.On() then
+            return Roster.Name(Game.Round().starter) .. " wants to play. Ready also turns HideNseek on for you."
+        end
+        return "Click Ready. Hiding starts when everyone has."
+    elseif Game.Playing() then
+        return "A round is running."
+    elseif not Game.On() then
+        return "HideNseek is off and changes nothing. Turn it on to play: your own settings are saved first, "
+            .. "and put back after each round."
+    elseif not IsInRaid() then
+        return "Join a raid to play."
+    elseif leads then
+        return "Click names to pick the seekers, then open the ready check."
+    end
+    return "You're all set. Waiting for the raid leader or an assistant to start."
+end
+
+local function refreshLobby()
+    local phase = Game.Phase()
+    local checking = phase == "ready"
+    local leads = IsInRaid() and Roster.CanLead(Roster.Me())
+    local picking = Game.On() and leads and not Game.Playing() and not checking
+    local guids = checking and Round.Guids(Game.Round()) or picking and Roster.Guids() or {}
+    table.sort(guids, function(a, b)
+        local x, y = Roster.Name(a), Roster.Name(b)
+        return x == y and a < b or x < y
+    end)
+    local round = Game.Round()
+    for i, row in ipairs(lobby.rows) do
+        local guid = guids[i]
+        row.guid = guid
+        row:SetShown(guid ~= nil)
+        if guid then
+            local role = checking and round.players[guid].role or Game.setup[guid] or "H"
+            row.text:SetText(rowText(guid, role, checking))
+        end
+    end
+    local title = ""
+    if checking then
+        local count, total = 0, 0
+        for guid, player in pairs(round.players) do
+            if player.role ~= "X" then
+                total = total + 1
+                count = count + (round.ready[guid] == "ready" and 1 or 0)
+            end
+        end
+        title = "   |cffffd100Ready " .. count .. "/" .. total .. "|r"
+    end
+    lobby.info:SetText(info(phase, leads) .. title)
+    lobby:SetHeight(TOP + math.min(PER_COLUMN, #guids) * ROW + BOTTOM + 8)
+    lobby.power:SetText(Game.On() and "Turn off" or "Turn on")
+    lobby.stop:SetShown((checking and (Game.Starter() or leads)) or (Game.Playing() and leads) or false)
+    lobby.stop:SetText(Game.Playing() and "Stop round" or "Cancel")
+    lobby.main:SetShown(checking or picking or false)
+    local ready = checking and round.ready[Roster.Me()] == "ready"
+    lobby.main:SetText(checking and (ready and "You're ready" or "Ready") or "Open ready check")
+end
+
+---------------------------------------------------------------- the score
+
+local function buildHud()
+    hud = ns.Panel("HideNseekScore", 230, 96, "HIDE & SEEK")
+    hud:ClearAllPoints()
+    hud:SetPoint("TOP", 0, -40)
+    hud:SetScript("OnHide", function(self)
+        if not self:IsShown() then -- closed, rather than the whole interface being hidden
+            hudClosed = Game.Round() and Game.Round().id
+        end
+    end)
+    hud.clock = hud.header:CreateFontString("HideNseekClock", "OVERLAY", "GameFontNormalLarge")
+    hud.clock:SetPoint("RIGHT", -32, 0)
+    hud.score = hud:CreateFontString("HideNseekCounts", "OVERLAY", "GameFontHighlightLarge")
+    hud.score:SetPoint("TOP", 0, -40)
+    hud.role = hud:CreateFontString("HideNseekRole", "OVERLAY", "GameFontNormal")
+    hud.role:SetPoint("TOP", 0, -66)
+    hud.role:SetWidth(210)
+
+    alert = CreateFrame("Frame", "HideNseekAlert", UIParent)
+    alert:SetSize(700, 90)
+    alert:SetPoint("CENTER", 0, 160)
+    alert:SetFrameStrata("FULLSCREEN_DIALOG")
+    alert.text = alert:CreateFontString("HideNseekAlertText", "OVERLAY", "GameFontNormalHuge")
+    alert.text:SetAllPoints()
+    alert.text:SetTextColor(1, 0.2, 0.1)
+end
+
+local function clock(seconds)
+    return ("%d:%02d"):format(math.floor(seconds / 60), seconds % 60)
+end
+
+local function roleText(round, phase)
+    if phase == "over" then
+        if round.result == "seekers" then
+            return "The seekers win!"
+        elseif round.result == "stopped" then
+            return "The round was stopped."
+        end
+        local names = {}
+        for i, guid in ipairs(round.winners) do
+            names[i] = Roster.Name(guid)
+        end
+        return "Winners: " .. table.concat(names, ", ")
+    elseif phase == "settling" then
+        return "Time's up!"
+    end
+    local role = Game.MyRole()
+    if role == "H" then
+        return phase == "hiding" and "|cff40ff40Hide!|r No mounts or stealth." or "|cff40ff40You're hiding.|r"
+    elseif role == "S" then
+        return phase == "hiding" and "|cffff8040You're a seeker.|r Wait..."
+            or ("|cffff8040You're a seeker.|r Click a hider within %d yards."):format(C.FIND_YARDS)
+    end
+    return "You're sitting out."
+end
+
+local function refreshHud()
+    local round, phase = Game.Round(), Game.Phase()
+    local show = round and phase ~= "ready" and round.start and hudClosed ~= round.id and Game.On()
+    if not show then
+        if hud and hud:IsShown() then
+            local closed = hudClosed
+            hud:Hide()
+            hudClosed = closed
+        end
+        if alert then
+            alert:Hide()
+        end
+        return
+    end
+    if not hud then
+        buildHud()
+    end
+    hud:Show()
+    local hiders, seekers = Round.Count(round)
+    hud.clock:SetText(phase == "over" and "" or clock(Round.Left(round, Game.Now())))
+    hud.score:SetText(("Hiders |cff40ff40%d|r    Seekers |cffff8040%d|r"):format(hiders, seekers))
+    hud.role:SetText(roleText(round, phase))
+    hud:SetHeight(78 + math.max(16, math.ceil(hud.role:GetStringHeight() or 0)))
+
+    local rule, left = ns.Watch.Warning()
+    alert:SetShown(rule ~= nil)
+    if rule then
+        alert.text:SetText(WARNINGS[rule] .. "\n" .. left)
+    end
+end
+
+---------------------------------------------------------------- what the rest uses
+
+function Window.Open()
+    if not lobby then
+        buildLobby()
+    end
+    Roster.Update()
+    lobby.duringRound = Game.Playing()
+    lobby:Show()
+    Window.Refresh()
+end
+
+function Window.Toggle()
+    if lobby and lobby:IsShown() then
+        lobby:Hide()
+        return
+    end
+    if Game.Playing() then
+        hudClosed = nil -- bring the score back too
+    end
+    Window.Open()
+end
+
+-- Five times a second.
+function Window.Refresh()
+    if lobby and lobby:IsShown() then
+        if Game.Playing() and not lobby.duringRound then
+            lobby:Hide() -- the round has started, so it's done its job
+        end
+        refreshLobby()
+    end
+    if lobby then
+        lobby.duringRound = Game.Playing()
+    end
+    refreshHud()
+end

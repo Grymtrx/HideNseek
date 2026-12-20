@@ -1,0 +1,198 @@
+-- Watches this player, and nobody else. A seeker finds hiders by clicking them, and is called out for
+-- targeting one any other way. A hider gets a warning when they break a rule.
+
+local _, ns = ...
+local C, Ask = ns.Config, ns.Ask
+
+local Watch = {}
+ns.Watch = Watch
+
+local AFTER_UP = 0.2     -- a target change this soon after letting go of the mouse is still that click
+local BEFORE_DOWN = 0.15 -- the mouse was on them this long before pressing: they moved, or the mouse did
+local QUICK = 0.4        -- longer than this is holding the button to move the camera, not a click
+
+local mouse = { held = false, world = false, downAt = -100, upAt = -100, over = {} }
+local tagged             -- the hider this seeker clicked, and still has targeted
+local breaking, breakAt  -- the rule this hider is breaking, and since when
+
+function Watch.Reset()
+    tagged, breaking, breakAt = nil, nil, nil
+end
+
+-- The rule being broken and the seconds left to stop, or nil.
+function Watch.Warning()
+    if breaking then
+        return breaking, math.max(0, math.ceil(C.WARNING - (GetTime() - breakAt)))
+    end
+end
+
+---------------------------------------------------------------- seekers
+
+local function seekingNow()
+    return ns.Game.Phase() == "seeking" and ns.Game.MyRole() == "S"
+end
+
+-- Only the game world counts. Raid frames, nameplates and every other window are something else.
+local function overWorld()
+    local foci = GetMouseFoci and GetMouseFoci() or { GetMouseFocus and GetMouseFocus() }
+    return #foci == 0 or (#foci == 1 and foci[1] == WorldFrame)
+end
+
+local function noteMouseover()
+    local guid = ns.Roster.GUID("mouseover")
+    if guid and overWorld() then
+        mouse.over[guid] = GetTime()
+    end
+    return guid
+end
+
+-- "click", "other", or "unclear" when a quick click landed but the player ran out from under it, or someone
+-- else ran into it. Unclear is never a find and never an accusation.
+local function judge(guid)
+    local now = GetTime()
+    if not mouse.world or not (mouse.held or now - mouse.upAt <= AFTER_UP) then
+        return "other"
+    elseif mouse.downGUID == guid or (mouse.over[guid] or -100) >= mouse.downAt - BEFORE_DOWN then
+        return "click"
+    elseif now - mouse.downAt <= QUICK then
+        return "unclear"
+    end
+    return "other"
+end
+
+function Watch.MouseDown()
+    mouse.held, mouse.downAt = true, GetTime()
+    mouse.world = overWorld()
+    mouse.downGUID = noteMouseover()
+end
+
+function Watch.MouseUp()
+    mouse.held, mouse.upAt = false, GetTime()
+    -- Clicking someone who's already your target doesn't change your target, so it's caught here.
+    local guid = mouse.downGUID
+    if guid and mouse.world and mouse.upAt - mouse.downAt <= QUICK and seekingNow()
+        and guid == ns.Roster.GUID("target") and ns.Game.IsHider(guid) then
+        tagged = guid
+    end
+end
+
+function Watch.TargetChanged()
+    tagged = nil
+    if not seekingNow() then
+        return
+    end
+    local guid = ns.Roster.GUID("target")
+    if not guid or not ns.Game.IsHider(guid) then
+        return
+    end
+    local how = judge(guid)
+    if how == "click" then
+        tagged = guid
+    elseif how == "other" then
+        ns.Game.Caught("target", guid)
+    end
+end
+
+function Watch.FocusChanged()
+    local guid = seekingNow() and ns.Roster.GUID("focus")
+    if guid and guid ~= tagged and ns.Game.IsHider(guid) then
+        ns.Game.Caught("focus", guid)
+    end
+end
+
+function Watch.Following(name)
+    name = ns.Plain(name)
+    if type(name) ~= "string" or not seekingNow() then
+        return
+    end
+    -- The game might give the first name, or both joined by a space or a dash.
+    name = name:gsub("%-", " ")
+    for _, guid in ipairs(ns.Roster.Guids()) do
+        local full = ns.Roster.Name(guid)
+        if ns.Game.IsHider(guid) and (full == name or full:match("^%S+") == name) then
+            ns.Game.Caught("follow", guid)
+            return
+        end
+    end
+end
+
+---------------------------------------------------------------- hiders
+
+-- Invisibility Potion, Lesser Invisibility Potion, Gnomish Cloaking Device, Shadowmeld.
+local UNSEEN = { 11392, 3680, 4079, 20580 }
+
+local function unseen()
+    local ids, names = {}, {}
+    for _, id in ipairs(UNSEEN) do
+        ids[id] = true
+        local name = Ask(C_Spell and C_Spell.GetSpellName, id)
+        if name then
+            names[name] = true
+        end
+    end
+    for i = 1, 60 do
+        local buff = Ask(C_UnitAuras and C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        if type(buff) ~= "table" then
+            return false
+        end
+        local id, name = ns.Plain(buff.spellId), ns.Plain(buff.name)
+        if (id and ids[id]) or (name and names[name]) then
+            return true
+        end
+    end
+    return false
+end
+
+local function brokenRule()
+    if Ask(UnitOnTaxi, "player") then -- before mounts, because the game calls a flight path a mount too
+        return "flight"
+    elseif Ask(IsMounted) then
+        return "mounted"
+    elseif Ask(IsInInstance) then
+        return "instance"
+    elseif Ask(IsStealthed) then
+        return "stealth"
+    elseif unseen() then
+        return "invisible"
+    end
+end
+
+local function checkHider()
+    if Ask(UnitIsDeadOrGhost, "player") and not Ask(UnitIsFeignDeath, "player") then
+        return ns.Game.Break("died")
+    end
+    local rule = brokenRule()
+    if not rule then
+        breaking, breakAt = nil, nil
+        return
+    end
+    if not breaking then
+        breakAt = GetTime()
+        PlaySound(SOUNDKIT.RAID_WARNING)
+    end
+    breaking = rule
+    if GetTime() - breakAt >= C.WARNING then
+        breaking, breakAt = nil, nil
+        ns.Game.Break(rule)
+    end
+end
+
+---------------------------------------------------------------- ten times a second
+
+function Watch.Tick()
+    local phase, role = ns.Game.Phase(), ns.Game.MyRole()
+    if role == "H" and (phase == "hiding" or phase == "seeking") then
+        checkHider()
+    else
+        breaking, breakAt = nil, nil
+    end
+    if tagged then
+        if not seekingNow() or not ns.Game.IsHider(tagged) or ns.Roster.GUID("target") ~= tagged then
+            tagged = nil
+        elseif ns.Roster.Within(tagged, C.FIND_YARDS) then
+            ns.Game.Found(tagged)
+        end
+    end
+end
+
+Watch.Frame = noteMouseover -- every frame

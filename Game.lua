@@ -1,0 +1,784 @@
+-- Runs the round on this player's addon: the ready check, messages in and out, and the clock.
+--
+-- Messages, after the kind, protocol, round ID and sender:
+--   OPEN                              a ready check has been opened
+--   TEAM   start;send;part;parts;list who is on which team. start is 0 until hiding begins
+--   READY  state                      wait, ready, combat or off
+--   STATUS role;rev;reason;by         what I am, when it changes and every few seconds
+--   CLAIM  hider;rev;sent             I found this hider
+--   FORCE  player;role;rev;reason;by  a change for someone who can't make it: they're gone, or it's an undo
+--   CAUGHT kind;hider                 I cheated (sent by the cheater's own addon)
+--   STOP                              the round is cancelled
+--   NEED                              I just got here. What's going on?
+
+local _, ns = ...
+local C, Round, Net, Roster, Announce = ns.Config, ns.Round, ns.Net, ns.Roster, ns.Announce
+
+local Game = {}
+ns.Game = Game
+
+Game.setup = {} -- roles the leader picked before opening a ready check
+
+local GONE_AFTER = 5  -- out of the raid this long means they left, not that the game is still loading
+local PIECE = 180     -- characters of team list in one message
+local BELIEVE_GONE = 25 -- believe "they logged out" only if they've been quiet this long for us too
+
+local db
+local r              -- the round: a ready check, one being played, or one just finished
+local ready = false  -- this player clicked Ready
+local nextBeat = 0
+local lastTick
+local gone = {}      -- players missing from the raid, and since when
+local outSince       -- when this player was last seen outside a raid
+local lastCaught, lastClaim = -100, {}
+local lastNeed, lastTeam = -100, -100
+local teamSend, teamDirty, parts = 0, nil, nil
+local lastPhase
+local notMine        -- a round we joined the raid too late for
+
+local function now()
+    return GetServerTime()
+end
+
+---------------------------------------------------------------- questions others ask
+
+function Game.Round() return r end
+function Game.On() return db.on == true end
+function Game.Now() return now() end
+
+function Game.Phase()
+    return r and Round.Phase(r, now())
+end
+
+function Game.MyRole()
+    local mine = r and r.players[Roster.Me()]
+    return mine and not mine.gone and mine.role or nil
+end
+
+function Game.IsHider(guid)
+    return r ~= nil and Round.Is(r, guid, "H")
+end
+
+function Game.Starter()
+    return r ~= nil and r.starter == Roster.Me()
+end
+
+local function playing()
+    local phase = Game.Phase()
+    return phase == "hiding" or phase == "seeking" or phase == "settling"
+end
+Game.Playing = playing
+
+local function quietFor(guid)
+    if guid == Roster.Me() then
+        return 0
+    end
+    return now() - ((r.heard and r.heard[guid]) or now())
+end
+
+-- The one addon that posts to chat and decides for players who are gone: the raid leader, or else an
+-- assistant, or else anyone. Every addon works this out the same way, so it passes on by itself.
+function Game.Speaker()
+    local best, bestRank
+    for _, guid in ipairs(Round.Guids(r)) do
+        local player = r.players[guid]
+        local here = guid == Roster.Me() or (Roster.Online(guid) and quietFor(guid) < BELIEVE_GONE)
+        if here and not player.gone and player.role ~= "X" then
+            local rank = Roster.IsLeader(guid) and 1 or Roster.CanLead(guid) and 2 or 3
+            if not bestRank or rank < bestRank then
+                best, bestRank = guid, rank
+            end
+        end
+    end
+    return best
+end
+
+local function speaking()
+    return Game.Speaker() == Roster.Me()
+end
+
+---------------------------------------------------------------- sending
+
+local function sendTeam(urgent)
+    local list = {}
+    for _, guid in ipairs(Round.Guids(r)) do
+        local player = r.players[guid]
+        list[#list + 1] = (player.gone and "X" or player.role) .. player.rev .. ":" .. guid
+    end
+    teamSend = teamSend + 1
+    Net.Drop("TEAM")
+    local pieces = Net.Pieces(list, PIECE)
+    for i, piece in ipairs(pieces) do
+        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, i, #pieces, piece)
+    end
+end
+
+local function sendStatus(urgent)
+    local mine = r.players[Roster.Me()]
+    if mine and mine.role ~= "X" and not mine.gone then
+        Net.Send("STATUS", urgent, "STATUS", r.id, mine.role, mine.rev, mine.reason or "", mine.by or "")
+    end
+    nextBeat = now() + C.BEAT
+end
+
+local function sendForce(guid)
+    local player = r.players[guid]
+    Net.Send("FORCE" .. guid, true, "FORCE", r.id, guid, player.role, player.rev, player.reason or "", player.by or "")
+end
+
+local function myState()
+    if not db.on then
+        return "off"
+    elseif InCombatLockdown() then
+        return "combat"
+    end
+    return ready and "ready" or "wait"
+end
+
+local function sendReady()
+    if Game.Phase() ~= "ready" then
+        return
+    end
+    local state = myState()
+    if r.ready[Roster.Me()] ~= state then
+        r.ready[Roster.Me()] = state
+        Net.Send("READY", false, "READY", r.id, state)
+    end
+end
+
+local function askWhatsGoingOn(roundId)
+    if db.on and (not roundId or roundId ~= notMine) and IsInRaid() and GetTime() - lastNeed > 10 then
+        lastNeed = GetTime()
+        Net.Send("NEED", false, "NEED", r and r.id or "-")
+    end
+end
+
+---------------------------------------------------------------- changes
+
+local function say(text)
+    if text then
+        Announce.Say(text, speaking())
+    end
+end
+
+local function hearEveryone()
+    r.heard = {}
+    for guid in pairs(r.players) do
+        r.heard[guid] = now()
+    end
+end
+
+local function change(guid, role, rev, reason, by, own)
+    if not Round.Merge(r, guid, role, rev, reason, by, own) then
+        return false
+    end
+    if guid == Roster.Me() then
+        ns.Watch.Reset()
+        sendStatus(true)
+    end
+    say(Announce.Change(Roster.Name(guid), reason, Roster.Name(by)))
+    return true
+end
+
+local function changeMe(role, reason, by)
+    local mine = r.players[Roster.Me()]
+    change(Roster.Me(), role, mine.rev + 1, reason, by, true)
+end
+
+-- Out of the round, for whatever reason. Nothing stays hidden.
+local function drop()
+    r, db.round, ready, lastPhase, parts = nil, nil, false, nil, nil
+    ns.Watch.Reset()
+    ns.Blackout.Hide()
+    ns.Hide.Restore()
+end
+
+local function begin(start)
+    r.start = start
+    r.claims, r.quiet, r.parts = {}, {}, nil
+    hearEveryone()
+    gone, lastClaim, lastPhase = {}, {}, nil
+    nextBeat = now() + math.random(1, C.BEAT) -- spread out, so forty players don't all send at once
+    db.round = r
+end
+
+local function finish(result)
+    r.result = result
+    r.winners = Round.Guids(r, "H")
+    db.round = nil
+    ns.Watch.Reset()
+    ns.Blackout.Hide()
+    ns.Hide.Restore()
+    if result == "seekers" then
+        say("Every hider has been found. The seekers win!")
+    elseif result == "hiders" then
+        local names = {}
+        for _, guid in ipairs(r.winners) do
+            names[#names + 1] = Roster.Name(guid)
+        end
+        local heading = "Time's up! The winning " .. (#names == 1 and "hider:" or "hiders:")
+        Announce.List(heading, names, speaking())
+    else
+        say("Hide and seek was stopped.")
+    end
+end
+
+---------------------------------------------------------------- what this player does
+
+-- Returns nothing, or why it can't.
+function Game.Open()
+    Roster.Update()
+    if not db.on then
+        return "turn HideNseek on first"
+    elseif not IsInRaid() then
+        return "you need to be in a raid"
+    elseif not Roster.CanLead(Roster.Me()) then
+        return "only the raid leader and assistants can start a round"
+    elseif IsInInstance() then
+        return "rounds only work out in the world"
+    elseif playing() or Game.Phase() == "ready" then
+        return "a round is already running"
+    elseif not Roster.Complete() then
+        return "the raid is still loading, try again in a moment"
+    end
+    local fresh = Round.New(Roster.Me() .. "-" .. now(), Roster.Me())
+    for _, guid in ipairs(Roster.Guids()) do
+        fresh.players[guid] = { role = Roster.Online(guid) and Game.setup[guid] or "H", rev = 0 }
+        if not Roster.Online(guid) then
+            fresh.players[guid].role = "X"
+        end
+    end
+    local hiders, seekers = Round.Count(fresh)
+    if seekers == 0 then
+        return "pick at least one seeker first, by clicking their name"
+    elseif hiders == 0 then
+        return "somebody has to hide"
+    end
+    r = fresh
+    r.ready, r.openedAt = {}, now()
+    ready = false
+    Net.Send("OPEN", true, "OPEN", r.id)
+    sendTeam(true)
+    sendReady()
+end
+
+local NEXT_ROLE = { H = "S", S = "X", X = "H" }
+
+-- Clicking a name: hider, seeker, sitting out, and round again.
+function Game.Cycle(guid)
+    if Game.Phase() == "ready" then
+        if Game.Starter() and r.players[guid] then
+            r.players[guid].role = NEXT_ROLE[r.players[guid].role]
+            Game.setup[guid] = r.players[guid].role
+            teamDirty = GetTime()
+        end
+    elseif not playing() then
+        Game.setup[guid] = NEXT_ROLE[Game.setup[guid] or "H"]
+    end
+end
+
+function Game.Ready()
+    if Game.Phase() ~= "ready" then
+        return
+    end
+    ready = true
+    if not db.on then
+        Game.SetOn(true)
+    end
+    sendReady()
+end
+
+function Game.SetOn(on)
+    if on == Game.On() then
+        return
+    end
+    if on then
+        ns.Hide.Save()
+        db.on = true
+        if Game.Phase() == "ready" then
+            sendReady()
+        else
+            askWhatsGoingOn()
+        end
+    else
+        db.on = nil
+        ready = false
+        if Game.Phase() == "ready" then
+            sendReady()
+        else
+            drop()
+        end
+        ns.Hide.Restore()
+    end
+end
+
+-- Returns nothing, or why it can't.
+function Game.Stop()
+    if not r or r.result then
+        return "no round is running"
+    elseif not Roster.CanLead(Roster.Me()) and not Game.Starter() then
+        return "only the raid leader and assistants can stop a round"
+    end
+    Net.Drop("")
+    Net.Send("STOP", true, "STOP", r.id)
+    if playing() then
+        finish("stopped")
+    else
+        drop()
+    end
+end
+
+-- Returns nothing, or why it can't.
+function Game.Undo(text)
+    text = strtrim(text or ""):lower()
+    if not playing() then
+        return "no round is running"
+    elseif not Roster.CanLead(Roster.Me()) then
+        return "only the raid leader and assistants can undo"
+    elseif text == "" then
+        return "type /hns undo and a name"
+    end
+    local exact, partial = {}, {}
+    for _, guid in ipairs(Round.Guids(r, "S")) do
+        local name = Roster.Name(guid):lower()
+        if r.players[guid].rev > 0 and name:sub(1, #text) == text then
+            partial[#partial + 1] = guid
+            if name == text then
+                exact[#exact + 1] = guid
+            end
+        end
+    end
+    local found = #exact > 0 and exact or partial
+    if #found == 0 then
+        return "nobody called " .. text .. " was turned into a seeker this round"
+    elseif #found > 1 then
+        local names = {}
+        for i, guid in ipairs(found) do
+            names[i] = Roster.Name(guid)
+        end
+        return "which one: " .. table.concat(names, ", ") .. "?"
+    end
+    local guid = found[1]
+    if change(guid, "H", r.players[guid].rev + 1, "undo", Roster.Me()) then
+        r.heard[guid] = now() -- a fresh minute, if they were only offline
+        sendForce(guid)
+    end
+end
+
+-- Watch.lua calls these three about this player.
+function Game.Found(hider)
+    local rev = r.players[hider].rev
+    local last = lastClaim[hider]
+    if last and last.rev == rev and now() - last.at < 5 then
+        return
+    end
+    lastClaim[hider] = { rev = rev, at = now() }
+    if Round.Claim(r, hider, rev, Roster.Me(), now(), now()) then
+        Net.Send("CLAIM" .. hider, true, "CLAIM", r.id, hider, rev, now())
+    end
+end
+
+function Game.Caught(kind, hider)
+    if GetTime() - lastCaught < C.CALLOUT_GAP then
+        return
+    end
+    lastCaught = GetTime()
+    Net.Send("CAUGHT", true, "CAUGHT", r.id, kind, hider)
+    say(Announce.Caught(Roster.Name(Roster.Me()), kind, Roster.Name(hider)))
+end
+
+function Game.Break(reason)
+    changeMe("S", reason)
+end
+
+---------------------------------------------------------------- messages
+
+local handlers = {}
+
+-- A ready check we can join, or nil.
+local function joinCheck(roundId, sender)
+    if r and r.id == roundId then
+        return r
+    elseif playing() or not Roster.CanLead(sender) then
+        return nil
+    elseif Game.Phase() == "ready" and r.starter < sender and now() - r.openedAt <= 3 then
+        return nil -- two people opened one at the same moment: everyone keeps the same one
+    end
+    r = Round.New(roundId, sender)
+    r.ready, r.openedAt = {}, now()
+    ready, parts = false, nil
+    sendReady()
+    if ns.Window then
+        ns.Window.Open()
+    end
+    return r
+end
+
+function handlers.OPEN(roundId, sender)
+    joinCheck(roundId, sender)
+end
+
+-- Returns the whole list once every part of one send has arrived.
+local function collect(sender, send, part, total, list)
+    local key = sender .. "/" .. send
+    if not parts or parts.key ~= key then
+        parts = { key = key, count = 0 }
+    end
+    if not parts[part] then
+        parts[part] = list
+        parts.count = parts.count + 1
+    end
+    if parts.count < total then
+        return nil
+    end
+    local players = {}
+    for i = 1, total do
+        for role, rev, guid in parts[i]:gmatch("(%u)(%d+):([^,]+)") do
+            players[guid] = { role = role, rev = tonumber(rev) }
+        end
+    end
+    parts = nil
+    return players
+end
+
+function handlers.TEAM(roundId, sender, start, send, part, total, list)
+    start, part, total = tonumber(start), tonumber(part), tonumber(total)
+    if not (start and part and total and list) then
+        return
+    end
+    local started = start > 0
+    if started and not db.on then
+        if r and r.id == roundId then
+            drop() -- they started without us
+        end
+        return
+    end
+    local same = r and r.id == roundId
+    if not same then
+        if playing() or (started and now() >= start + C.HIDE_TIME + C.SEEK_TIME) then
+            return
+        elseif not started and not joinCheck(roundId, sender) then
+            return
+        end
+    end
+    local players = collect(sender, send, part, total, list)
+    if not players then
+        return
+    end
+    if same and r.start then -- catching up: take anything newer, without announcing old news
+        for guid, player in pairs(players) do
+            Round.Merge(r, guid, player.role, player.rev)
+        end
+        return
+    elseif same and sender ~= r.starter then
+        return
+    end
+    if not same and started then
+        if not players[Roster.Me()] then
+            notMine = roundId
+            return
+        end
+        r = Round.New(roundId, sender)
+        r.ready = {}
+    end
+    r.players = players
+    if started then
+        begin(start)
+    end
+end
+
+function handlers.READY(roundId, sender, state)
+    if r and r.id == roundId and r.ready then
+        r.ready[sender] = state
+    end
+end
+
+function handlers.STATUS(roundId, sender, role, rev, reason, by)
+    rev = tonumber(rev)
+    if not (r and r.id == roundId and playing()) then
+        if not playing() and not (r and r.id == roundId) then
+            askWhatsGoingOn(roundId)
+        end
+        return
+    end
+    local player = r.players[sender]
+    if not player or not rev then
+        return
+    end
+    if rev < player.rev then
+        if speaking() then
+            sendForce(sender) -- they missed something about themselves
+        end
+        return
+    end
+    change(sender, role, rev, reason ~= "" and reason or nil, by ~= "" and by or nil, true)
+end
+
+function handlers.CLAIM(roundId, sender, hider, rev, sent)
+    rev, sent = tonumber(rev), tonumber(sent)
+    if not (r and r.id == roundId and r.start and not r.result and rev and sent) then
+        return
+    end
+    if Round.Claim(r, hider, rev, sender, sent, now()) and hider == Roster.Me() then
+        changeMe("S", "found", sender)
+    end
+end
+
+function handlers.FORCE(roundId, sender, guid, role, rev, reason, by)
+    rev = tonumber(rev)
+    if not (r and r.id == roundId and r.start and not r.result and rev) or not r.players[guid] then
+        return
+    end
+    local allowed
+    if reason == "undo" then
+        allowed = Roster.CanLead(by)
+    else
+        allowed = guid == Roster.Me() or not Roster.Online(guid) or quietFor(guid) >= BELIEVE_GONE
+    end
+    if allowed and change(guid, role, rev, reason ~= "" and reason or nil, by ~= "" and by or nil) and reason == "undo" then
+        r.heard[guid] = now()
+    end
+end
+
+function handlers.CAUGHT(roundId, sender, kind, hider)
+    if r and r.id == roundId and playing() then
+        say(Announce.Caught(Roster.Name(sender), kind, Roster.Name(hider)))
+    end
+end
+
+function handlers.STOP(roundId, sender)
+    if not (r and r.id == roundId) or r.result or not (Roster.CanLead(sender) or sender == r.starter) then
+        return
+    end
+    if playing() then
+        finish("stopped")
+    else
+        drop()
+    end
+end
+
+function handlers.NEED()
+    if r and not r.result and GetTime() - lastTeam > 3 then
+        if playing() and speaking() or Game.Phase() == "ready" and Game.Starter() then
+            lastTeam = GetTime()
+            sendTeam(false)
+        end
+    end
+end
+
+function Game.Receive(text)
+    local kind, protocol, roundId, sender, rest = Net.Read(text)
+    if not kind or not handlers[kind] or sender == Roster.Me() then
+        return
+    end
+    if not Roster.Unit(sender) then
+        Roster.Update()
+        if not Roster.Unit(sender) then
+            return
+        end
+    end
+    if protocol ~= C.PROTOCOL then
+        if kind == "READY" and r and r.id == roundId and r.ready then
+            r.ready[sender] = "old"
+        elseif kind == "OPEN" then
+            Net.Send("READY", false, "READY", roundId, "wait") -- so they see an old version, not no addon
+            ns.Print("the raid is using a different version of HideNseek. Make sure you have the newest one.")
+        end
+        return
+    elseif not db.on and kind ~= "OPEN" and kind ~= "TEAM" and kind ~= "READY" and kind ~= "STOP" then
+        return
+    end
+    if r and r.heard and r.id == roundId then
+        r.heard[sender] = now()
+        if r.quiet then
+            r.quiet[sender] = nil
+        end
+    end
+    handlers[kind](roundId, sender, unpack(rest))
+end
+
+---------------------------------------------------------------- the clock
+
+-- What stands between a player and starting, or nil. Second value: true if it only warns.
+function Game.Problem(guid)
+    if r.players[guid].role == "X" then
+        return nil
+    end
+    local state = r.ready[guid]
+    if not state then
+        return now() - r.openedAt >= C.NO_ADDON and "no addon" or "waiting"
+    elseif state == "off" then
+        return "turned off"
+    elseif state == "old" then
+        return "old version"
+    elseif state == "combat" then
+        return "in combat"
+    elseif state ~= "ready" then
+        return "waiting"
+    elseif not Roster.Nearby(guid) then
+        return "not nearby", true
+    end
+end
+
+local function tickReady()
+    if Roster.Complete() and (not Roster.Online(r.starter) or (not Game.Starter() and not Roster.CanLead(r.starter))) then
+        ns.Print("the ready check was cancelled.")
+        return drop()
+    end
+    sendReady()
+    if not Game.Starter() then
+        return
+    end
+    for guid, player in pairs(r.players) do
+        if player.role ~= "X" and Roster.Complete() and not Roster.Online(guid) then
+            player.role = "X"
+            teamDirty = teamDirty or GetTime()
+        end
+    end
+    if teamDirty then
+        if GetTime() - teamDirty >= 0.5 then
+            teamDirty = nil
+            sendTeam(false)
+        end
+        return
+    end
+    local hiders, seekers = Round.Count(r)
+    if hiders == 0 or seekers == 0 then
+        return
+    end
+    for guid in pairs(r.players) do
+        local problem, warning = Game.Problem(guid)
+        if problem and not warning then
+            return
+        end
+    end
+    begin(now())
+    sendTeam(true)
+end
+
+-- Players who left the raid are out of the round.
+local function checkGone()
+    if not Roster.Complete() then
+        return
+    end
+    for guid, player in pairs(r.players) do
+        if Roster.Unit(guid) then
+            gone[guid] = nil
+        elseif not player.gone then
+            gone[guid] = gone[guid] or now()
+            if now() - gone[guid] >= GONE_AFTER then
+                player.gone = true
+                if player.role ~= "X" then
+                    say(Roster.Name(guid) .. " left the raid.")
+                end
+            end
+        end
+    end
+end
+
+local function checkQuiet()
+    for _, guid in ipairs(Round.Guids(r)) do
+        local quiet = quietFor(guid)
+        if Round.Is(r, guid, "H") and quiet >= C.HIDER_AWAY and speaking() then
+            change(guid, "S", r.players[guid].rev + 1, "left")
+            sendForce(guid)
+        elseif Round.Is(r, guid, "S") and quiet >= C.SEEKER_QUIET and not r.quiet[guid] then
+            r.quiet[guid] = true
+            if r.players[guid].reason ~= "left" then
+                say(Roster.Name(guid) .. "'s HideNseek went quiet. They logged out or turned it off.")
+            end
+        end
+    end
+end
+
+local function enter(phase)
+    local hiders, seekers = Round.Count(r)
+    local back = lastPhase == nil and now() - r.start > 5 -- joined partway, after a reload
+    lastPhase = phase
+    ns.Watch.Reset()
+    if phase == "hiding" and not back then
+        say(("Hide! The seekers come looking in %d seconds."):format(C.HIDE_TIME))
+    elseif phase == "seeking" and not back then
+        say(("Ready or not, here they come! Hiders: %d. Seekers: %d."):format(hiders, seekers))
+    elseif phase == "settling" then
+        nextBeat = now() + math.random(0, 2) -- everyone says where they ended up
+    end
+end
+
+local function tickPlaying()
+    local phase = Game.Phase()
+    if phase ~= lastPhase then
+        enter(phase)
+    end
+    if Game.MyRole() and Game.MyRole() ~= "X" then
+        ns.Hide.Apply()
+    end
+    if phase == "hiding" and Game.MyRole() == "S" and r.players[Roster.Me()].rev == 0 then
+        ns.Blackout.Show(Round.Left(r, now()), now() - r.start > 3)
+    else
+        ns.Blackout.Hide()
+    end
+    checkGone()
+    checkQuiet()
+    for _, claim in ipairs(Round.DueClaims(r, now())) do
+        change(claim.hider, "S", claim.rev + 1, "found", claim.by)
+    end
+    if now() >= nextBeat then
+        sendStatus(false)
+    end
+    local result = Round.Finish(r, now())
+    if result then
+        finish(result)
+    end
+end
+
+-- Twice a second.
+function Game.Tick()
+    if r and r.heard and lastTick and now() - lastTick > 5 then
+        hearEveryone() -- a loading screen: we were away, not them
+    end
+    lastTick = now()
+    Roster.Update()
+    if not IsInRaid() then
+        outSince = outSince or now()
+        if r and not r.result and now() - outSince >= GONE_AFTER then
+            ns.Print("you left the raid, so you're out of the round.")
+            drop()
+        end
+        return
+    end
+    outSince = nil
+    if not Roster.Me() or not r then
+        return
+    elseif Game.Phase() == "ready" then
+        tickReady()
+    elseif playing() and db.on then
+        tickPlaying()
+    end
+end
+
+-- At login and after every reload.
+function Game.Load(saved)
+    db = saved
+    local round = db.round
+    db.round = nil
+    if db.on and round and round.start and not round.result
+        and now() < round.start + C.HIDE_TIME + C.SEEK_TIME + C.SETTLE then
+        r = round
+        db.round = r
+        hearEveryone()
+    end
+end
+
+-- Once the world is up. A round that ended while we were away has already been put right by Hide.
+function Game.Arrived(justLoaded)
+    if r and r.heard then
+        hearEveryone()
+    end
+    if not playing() then
+        ns.Hide.Restore()
+    end
+    if justLoaded then
+        askWhatsGoingOn()
+    end
+end
