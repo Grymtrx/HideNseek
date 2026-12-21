@@ -21,6 +21,7 @@ local CHEATS = {
     target = "targeted a hider without clicking them",
     focus = "set a hider as focus",
     follow = "followed a hider",
+    bounds = "went out of bounds",
 }
 
 function Announce.IsCheat(reason)

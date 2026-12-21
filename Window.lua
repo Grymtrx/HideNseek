@@ -24,6 +24,7 @@ local WARNINGS = {
     target = "CLEAR YOUR TARGET",
     focus = "CLEAR YOUR FOCUS",
     follow = "STOP FOLLOWING",
+    bounds = "OUT OF BOUNDS",
 }
 
 local lobby, hud, alert

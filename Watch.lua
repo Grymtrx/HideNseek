@@ -160,6 +160,12 @@ local function tooFast()
         or (type(swim) == "number" and swim > C.SWIM_SPEED * limit + 0.01)
 end
 
+-- An unknown position is never out of bounds.
+local function outOfBounds()
+    local round, distance = ns.Game.Round(), ns.Game.Distance()
+    return round ~= nil and round.area ~= nil and distance ~= nil and distance > round.area.yards
+end
+
 local function isHider(unit)
     local guid = ns.Roster.GUID(unit)
     return guid ~= nil and ns.Game.IsHider(guid) and guid
@@ -172,6 +178,8 @@ local function brokenRule(role)
         return "mounted"
     elseif tooFast() then
         return "speed"
+    elseif outOfBounds() then
+        return "bounds"
     elseif role == "H" then
         if Ask(IsInInstance) then
             return "instance"

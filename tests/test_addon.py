@@ -1188,3 +1188,104 @@ def test_a_seeker_dq_while_hiding_stays_in_the_dark():
     assert raid[1].role == "D"
     raid.run(3)
     assert raid[1].g.HideNseekBlackout.shown
+
+
+# ---------------------------------------------------------------- the play area
+
+
+def play_area(raid, yards="200"):
+    assert raid.lead.ns.Game.SetWaypoint() is None
+    assert raid.lead.ns.Game.SetBoundary(yards) is None
+
+
+def started_with_area(count=4):
+    raid = Raid(count=count, start=False)
+    raid.members[3]["x"] = 150.0
+    raid.sync()
+    play_area(raid)
+    raid.open()
+    raid.ready()
+    raid.run(3)
+    assert raid.lead.phase == "hiding", raid.lead.printed()
+    return raid
+
+
+def test_out_of_bounds_blocks_the_ready_check():
+    raid = Raid(start=False)  # P3 stands 300 yards from the leader
+    play_area(raid)
+    raid.open()
+    raid.ready()
+    raid.run(4)
+    assert raid.lead.ns.Game.Problem(raid.ids[3]) == "out of bounds" and raid.lead.phase == "ready"
+    assert raid[2].round.area.yards == 200
+    raid.members[3]["x"] = 150.0
+    raid.sync()
+    raid.run(3)
+    assert raid.lead.phase == "hiding"
+
+
+def test_going_out_of_bounds_warns_then_disqualifies():
+    raid = started_with_area()
+    raid.seek()
+    raid.members[2]["x"] = 250.0
+    raid.sync()
+    raid.run(4)
+    assert raid[2].g.HideNseekAlertText.text.startswith("OUT OF BOUNDS") and raid.agreed() == (3, 1)
+    raid.run(3)
+    assert raid[2].role == "D"
+    assert "P2 Og cheated (went out of bounds) and is disqualified!" in raid.said
+
+
+def test_coming_back_in_time():
+    raid = started_with_area()
+    raid.seek()
+    raid.members[2]["x"] = 250.0
+    raid.sync()
+    raid.run(3)
+    raid.members[2]["x"] = 100.0
+    raid.sync()
+    raid.run(5)
+    assert raid[2].role == "H" and not raid.about("cheated")
+
+
+def test_another_zone_is_out_of_bounds():
+    raid = started_with_area()
+    raid.members[2]["map"] = 9
+    raid.sync()
+    raid.run(7)
+    assert raid[2].role == "D"
+
+
+def test_an_unknown_position_is_never_out_of_bounds():
+    raid = started_with_area()
+    raid[2].stub.noPositions = True
+    raid.members[2]["x"] = 500.0
+    raid.sync()
+    raid.run(8)
+    assert raid[2].role == "H"
+
+
+def test_the_area_survives_a_reload():
+    raid = started_with_area()
+    raid.log_in(2, raid.log_out(2))
+    raid.run(2)
+    assert raid[2].round.area.yards == 200
+    raid.members[2]["x"] = 250.0
+    raid.sync()
+    raid.run(7)
+    assert raid[2].role == "D"
+
+
+def test_waypoint_without_a_position_is_refused():
+    raid = Raid(start=False)
+    raid.lead.stub.noPositions = True
+    assert raid.lead.ns.Game.SetWaypoint() is not None
+    assert raid.lead.ns.Game.Area() is None
+
+
+def test_a_boundary_under_twenty_is_refused():
+    raid = Raid(start=False)
+    play_area(raid)
+    assert "at least 20" in raid.lead.ns.Game.SetBoundary("2")
+    assert raid.lead.ns.Game.Area().yards == 200
+

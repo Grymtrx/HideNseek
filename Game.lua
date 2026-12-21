@@ -2,7 +2,8 @@
 --
 -- Messages, after the kind, protocol, round ID and sender:
 --   OPEN                              a ready check has been opened
---   TEAM   start;send;part;parts;list who is on which team. start is 0 until hiding begins
+--   TEAM   start;send;area;part;parts;list  who is on which team. start is 0 until hiding begins.
+--                                     area is map/x/y/yards for the play area, or -
 --   READY  state                      wait, ready, combat, target or off
 --   STATUS role;rev;reason;by         what I am, when it changes and every few seconds
 --   CLAIM  hider;rev;sent             I found this hider
@@ -98,6 +99,19 @@ end
 
 ---------------------------------------------------------------- sending
 
+local function areaText()
+    local a = r.area
+    return a and ("%s/%.1f/%.1f/%d"):format(tostring(a.map), a.x, a.y, a.yards) or "-"
+end
+
+local function readArea(text)
+    local map, x, y, yards = (text or ""):match("^([^/]*)/([^/]*)/([^/]*)/([^/]*)$")
+    x, y, yards = tonumber(x), tonumber(y), tonumber(yards)
+    if x and y and yards then
+        return { map = tonumber(map) or (map ~= "nil" and map or nil), x = x, y = y, yards = yards }
+    end
+end
+
 local function sendTeam(urgent)
     local list = {}
     for _, guid in ipairs(Round.Guids(r)) do
@@ -108,7 +122,7 @@ local function sendTeam(urgent)
     Net.Drop("TEAM")
     local pieces = Net.Pieces(list, PIECE)
     for i, piece in ipairs(pieces) do
-        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, i, #pieces, piece)
+        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, areaText(), i, #pieces, piece)
     end
 end
 
@@ -132,6 +146,8 @@ local function myState()
         return "combat"
     elseif ns.Ask(UnitExists, "target") or ns.Ask(UnitExists, "focus") then
         return "target" -- nobody starts with a hider already picked out
+    elseif r and r.area and (Game.Distance() or 0) > r.area.yards then
+        return "bounds"
     end
     return ready and "ready" or "wait"
 end
@@ -271,6 +287,10 @@ function Game.Open()
     elseif hiders == 0 then
         return "somebody has to hide"
     end
+    local area = db.area
+    if area and area.x and area.yards then
+        fresh.area = { map = area.map, x = area.x, y = area.y, yards = area.yards }
+    end
     r = fresh
     r.ready, r.openedAt = {}, now()
     ready = false
@@ -367,6 +387,55 @@ function Game.SetOn(on)
         end
         ns.Hide.Restore()
     end
+end
+
+---------------------------------------------------------------- the play area
+
+-- The waypoint and boundary this player would start a round with: { map, x, y, yards }, or nil.
+function Game.Area()
+    return db.area
+end
+
+-- Returns nothing, or why it can't.
+function Game.SetWaypoint()
+    local x, y, map = Roster.Position("player")
+    if not x then
+        return "your game won't say where you are, so a waypoint can't be dropped here"
+    end
+    db.area = db.area or {}
+    db.area.x, db.area.y, db.area.map = x, y, map
+end
+
+-- text: yards, or empty for no boundary. Returns nothing, or why it can't.
+function Game.SetBoundary(text)
+    text = strtrim(text or "")
+    if text == "" then
+        if db.area then
+            db.area.yards = nil
+        end
+        return
+    end
+    local yards = tonumber(text)
+    if not yards or yards < C.MIN_BOUNDARY then
+        return ("the boundary has to be at least %d yards"):format(C.MIN_BOUNDARY)
+    end
+    db.area = db.area or {}
+    db.area.yards = math.floor(yards)
+end
+
+-- Yards from this round's waypoint: math.huge in another zone, nil if the round has none or the game won't say.
+function Game.Distance()
+    local area = r and r.area
+    if not area then
+        return nil
+    end
+    local x, y, map = Roster.Position("player")
+    if not x then
+        return nil
+    elseif map ~= area.map then
+        return math.huge
+    end
+    return math.sqrt((x - area.x) ^ 2 + (y - area.y) ^ 2)
 end
 
 -- Returns nothing, or why it can't.
@@ -500,7 +569,7 @@ local function collect(sender, send, part, total, list)
     return players
 end
 
-function handlers.TEAM(roundId, sender, start, send, part, total, list)
+function handlers.TEAM(roundId, sender, start, send, area, part, total, list)
     start, part, total = tonumber(start), tonumber(part), tonumber(total)
     if not (start and part and total and list) then
         return
@@ -528,6 +597,7 @@ function handlers.TEAM(roundId, sender, start, send, part, total, list)
         for guid, player in pairs(players) do
             Round.Merge(r, guid, player.role, player.rev)
         end
+        r.area = r.area or readArea(area)
         return
     elseif same and sender ~= r.starter then
         return
@@ -541,6 +611,7 @@ function handlers.TEAM(roundId, sender, start, send, part, total, list)
         r.ready = {}
     end
     r.players = players
+    r.area = readArea(area)
     if started then
         begin(start)
     end
@@ -680,6 +751,8 @@ function Game.Problem(guid)
         return "in combat"
     elseif state == "target" then
         return "has a target"
+    elseif state == "bounds" then
+        return "out of bounds"
     elseif state ~= "ready" then
         return "waiting"
     elseif not Roster.Nearby(guid) then

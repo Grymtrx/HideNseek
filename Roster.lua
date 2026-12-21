@@ -109,6 +109,14 @@ local function position(unit)
     end
 end
 
+-- x, y and map for a unit, or nil when the game won't say.
+function Roster.Position(unit)
+    local x, y, map = position(unit)
+    if x and y then
+        return x, y, map
+    end
+end
+
 function Roster.Within(guid, yards)
     local unit = units[guid]
     if not unit then
