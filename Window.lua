@@ -12,7 +12,7 @@ local PER_COLUMN, MAX_ROWS = 20, 40
 local ICON = "|TInterface\\RaidFrame\\ReadyCheck-%s:14|t "
 local READY, WAITING, NOT_READY = ICON:format("Ready"), ICON:format("Waiting"), ICON:format("NotReady")
 local BLANK = "     "
-local ROLE = { H = "", S = " |cffff8040(seeker)|r", X = " |cff808080(sitting out)|r" }
+local ROLE = { H = "", S = " |cffff4d4d(seeker)|r", X = " |cff808080(sitting out)|r" }
 
 local WARNINGS = {
     mounted = "GET OFF YOUR MOUNT",
@@ -149,7 +149,7 @@ local function refreshLobby()
                 count = count + (round.ready[guid] == "ready" and 1 or 0)
             end
         end
-        title = "   |cffffd100Ready " .. count .. "/" .. total .. "|r"
+        title = "   |cffff3b3bReady " .. count .. "/" .. total .. "|r"
     end
     lobby.info:SetText(info(phase, leads) .. title)
     lobby:SetHeight(TOP + math.min(PER_COLUMN, #guids) * ROW + BOTTOM + 8)
@@ -175,13 +175,24 @@ local function buildHud()
     end)
     hud.clock = hud.header:CreateFontString("HideNseekClock", "OVERLAY", "GameFontNormalLarge")
     hud.clock:SetPoint("RIGHT", -32, 0)
+    ns.Haunt(hud.clock, 18)
+    -- Something is watching.
+    for i, x in ipairs({ -7, 7 }) do
+        local eye = hud:CreateTexture(nil, "ARTWORK")
+        eye:SetSize(5, 5)
+        eye:SetPoint("TOP", x, -33)
+        eye:SetColorTexture(1, 0.16, 0.16, 1)
+        hud["eye" .. i] = eye
+    end
     hud.score = hud:CreateFontString("HideNseekCounts", "OVERLAY", "GameFontHighlightLarge")
-    hud.score:SetPoint("TOP", 0, -40)
+    hud.score:SetPoint("TOP", 0, -42)
     hud.role = hud:CreateFontString("HideNseekRole", "OVERLAY", "GameFontNormal")
     hud.role:SetPoint("TOP", 0, -66)
     hud.role:SetWidth(210)
+    hud.role:SetTextColor(ns.MUTED[1], ns.MUTED[2], ns.MUTED[3])
     hud.dq = hud:CreateFontString("HideNseekDQ", "OVERLAY", "GameFontNormalSmall")
     hud.dq:SetWidth(210)
+    hud.dq:SetTextColor(0.6, 0.42, 0.42)
 
     hud.music = CreateFrame("Slider", "HideNseekMusic", hud, "BackdropTemplate")
     hud.music:SetOrientation("HORIZONTAL")
@@ -219,7 +230,7 @@ local function buildHud()
     alert:SetFrameStrata("FULLSCREEN_DIALOG")
     alert.text = alert:CreateFontString("HideNseekAlertText", "OVERLAY", "GameFontNormalHuge")
     alert.text:SetAllPoints()
-    alert.text:SetTextColor(1, 0.2, 0.1)
+    ns.Haunt(alert.text, 36)
 end
 
 local function clock(seconds)
@@ -248,10 +259,10 @@ local function roleText(round, phase)
         return "You're disqualified."
     end
     if role == "H" then
-        return phase == "hiding" and "|cff40ff40Hide!|r No mounts or stealth." or "|cff40ff40You're hiding.|r"
+        return phase == "hiding" and "|cffe8e2d6Hide!|r Nothing faster than running." or "|cffe8e2d6You're hiding.|r"
     elseif role == "S" then
-        return phase == "hiding" and "|cffff8040You're a seeker.|r Wait..."
-            or ("|cffff8040You're a seeker.|r Click a hider within %d yards."):format(C.FIND_YARDS)
+        return phase == "hiding" and "|cffff4d4dYou're a seeker.|r Wait..."
+            or ("|cffff4d4dYou're a seeker.|r Click a hider within %d yards."):format(C.FIND_YARDS)
     end
     return "You're sitting out."
 end
@@ -276,7 +287,7 @@ local function refreshHud()
     hud:Show()
     local hiders, seekers = Round.Count(round)
     hud.clock:SetText(phase == "over" and "" or clock(Round.Left(round, Game.Now())))
-    hud.score:SetText(("Hiders |cff40ff40%d|r    Seekers |cffff8040%d|r"):format(hiders, seekers))
+    hud.score:SetText(("Hiders |cffe8e2d6%d|r    Seekers |cffff4d4d%d|r"):format(hiders, seekers))
     hud.role:SetText(roleText(round, phase))
     local y = 66 + math.max(16, math.ceil(hud.role:GetStringHeight() or 0)) + 6
     local dqs = {}

@@ -22,6 +22,7 @@ local function build()
     fill:SetColorTexture(0, 0, 0, 1)
     frame.text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     frame.text:SetPoint("CENTER")
+    ns.Haunt(frame.text, 40)
     frame.alpha = 0
     frame:SetAlpha(0)
     frame:Hide()
