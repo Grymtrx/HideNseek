@@ -1342,7 +1342,7 @@ def test_a_full_raid_with_a_far_away_area_still_starts():
         assert raid.lead.ns.Game.Shuffle() is None
         raid.run(0.6)
     raid.ready()
-    raid.run(4)
+    raid.run(8)  # all that shuffling uses up the game's burst of messages: the start waits its turn
     assert {c.phase for c in raid.all()} == {"hiding"}
     assert raid.longest <= 245  # room to spare under the game's 255
 
@@ -1384,4 +1384,96 @@ def test_the_lobby_says_when_the_waypoint_is_far_away():
     raid.sync()
     raid.run(1)
     assert raid.lead.g.HideNseekArea.text == "Waypoint is on another continent. Boundary 200 yds."
+
+
+# ---------------------------------------------------------------- the waypoint box
+
+
+def box(client):
+    return client.g.HideNseekWaypointDistance.text if client.g.HideNseekWaypointBox.shown else None
+
+
+def test_dropping_a_waypoint_shows_everyone_their_distance():
+    raid = Raid(start=False, off=[2])
+    play_area(raid)
+    raid.run(1)
+    assert box(raid.lead) == "Waypoint: 0 / 200 yds"
+    assert box(raid[1]) == "Waypoint: 100 / 200 yds"
+    assert box(raid[2]) == "Waypoint: 200 / 200 yds"  # the addon is off, but they still see it
+    assert box(raid[3]) == "Waypoint: |cffff4d4d300 / 200 yds|r"
+    raid.members[3]["x"] = 150.0
+    raid.sync()
+    raid.run(1)
+    assert box(raid[3]) == "Waypoint: 150 / 200 yds"
+    assert raid.lead.ns.Game.SetBoundary("") is None
+    raid.run(1)
+    assert box(raid[3]) == "Waypoint: 150 yds"
+
+
+def test_the_box_hides_during_a_round_and_comes_back():
+    raid = started_with_area()
+    raid.run(1)
+    assert box(raid[1]) is None
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert box(raid[1]) == "Waypoint: 100 / 200 yds"
+
+
+def test_closing_the_box_until_a_new_waypoint():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.run(1)
+    b = raid[1].g.HideNseekWaypointBox
+    b.Hide(b)
+    raid.run(1)
+    assert box(raid[1]) is None
+    assert raid.lead.ns.Game.SetBoundary("150") is None
+    raid.run(1)
+    assert box(raid[1]) == "Waypoint: 100 / 150 yds"
+
+
+def test_a_reload_gets_the_waypoint_back():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.run(1)
+    raid.log_in(1, raid.log_out(1))
+    raid.run(2)
+    assert box(raid[1]) == "Waypoint: 100 / 200 yds"
+
+
+def test_only_leaders_set_the_waypoint():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.run(1)
+    raid[1].ns.Net.Send("AREA", True, "AREA", "-", "0/900.0/0.0/50")
+    raid.run(1)
+    assert box(raid[2]) == "Waypoint: 200 / 200 yds"
+
+
+def test_leaving_the_raid_clears_the_box():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.run(1)
+    leaver = raid.clients.pop(raid.ids[3])
+    del raid.members[3]
+    raid.sync()
+    leaver.stub.raid = leaver.lua.table()
+    for _ in range(20):
+        leaver.stub.tick(STEP)
+    assert box(leaver) is None
+
+
+def test_ready_outside_the_boundary():
+    raid = Raid(start=False)  # P3 stands 300 yards away
+    play_area(raid)
+    raid.open()
+    raid.ready(but=[3])
+    raid[3].stub.click("HideNseekMain")
+    raid.run(1)
+    assert raid[3].g.HideNseekAlertText.text == "OUTSIDE THE BOUNDARY\n300 / 200 yds"
+    assert raid[3].g.HideNseekMain.text == "Get inside the boundary"
+    raid.members[3]["x"] = 150.0
+    raid.sync()
+    raid.run(3)
+    assert raid.lead.phase == "hiding" and not raid[3].g.HideNseekAlert.shown
 

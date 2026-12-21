@@ -10,6 +10,7 @@
 --   FORCE  player;role;rev;reason;by  a change for someone who can't make it: they're gone, or it's an undo
 --   STOP                              the round is cancelled
 --   NEED                              I just got here. What's going on?
+--   AREA   map/x/y/yards              the waypoint a leader just dropped (round ID is -)
 
 local _, ns = ...
 local C, Round, Net, Roster, Announce = ns.Config, ns.Round, ns.Net, ns.Roster, ns.Announce
@@ -35,6 +36,8 @@ local lastNeed, lastTeam = -100, -100
 local teamSend, teamDirty, parts = 0, nil, nil
 local lastPhase
 local notMine        -- a round we joined the raid too late for
+local raidArea       -- the waypoint a leader last dropped, for everyone to walk to before a round
+local areaCount, lastArea = 0, -100
 
 local function now()
     return GetServerTime()
@@ -99,8 +102,7 @@ end
 
 ---------------------------------------------------------------- sending
 
-local function areaText()
-    local a = r.area
+local function areaText(a)
     return a and ("%s/%.1f/%.1f/%d"):format(tostring(a.map), a.x, a.y, a.yards) or "-"
 end
 
@@ -121,7 +123,7 @@ local function sendTeam(urgent)
     teamSend = teamSend + 1
     Net.Drop("TEAM")
     -- Everything but the list, with two digits each for the piece numbers, sets how much list fits.
-    local area = areaText()
+    local area = areaText(r.area)
     local header = table.concat({ "TEAM", C.PROTOCOL, r.id, Roster.Me(), r.start or 0, teamSend, area, 99, 99, "" }, ";")
     local pieces = Net.Pieces(list, LIMIT - #header)
     for i, piece in ipairs(pieces) do
@@ -359,17 +361,26 @@ function Game.Ready()
     end
     sendReady()
     local waiting = Game.WaitingOn()
-    if waiting == "focus" then
+    if waiting == "bounds" then
+        return "get inside the boundary first. You'll be ready as soon as you are"
+    elseif waiting == "focus" then
         return "clear your focus first (type /clearfocus). You'll be ready as soon as you do"
     elseif waiting then
         return "clear your target first (press Escape). You'll be ready as soon as you do"
     end
 end
 
--- Clicked Ready, but still has a "target" or a "focus" (Escape doesn't clear a focus). Or nil.
+-- Clicked Ready, but still has a "target" or a "focus" (Escape doesn't clear a focus), or is outside the
+-- boundary ("bounds"). Or nil.
 function Game.WaitingOn()
-    if Game.Phase() == "ready" and ready and myState() == "target" then
+    if Game.Phase() ~= "ready" or not ready then
+        return nil
+    end
+    local state = myState()
+    if state == "target" then
         return ns.Ask(UnitExists, "target") and "target" or "focus"
+    elseif state == "bounds" then
+        return "bounds"
     end
 end
 
@@ -404,6 +415,28 @@ function Game.Area()
     return db.area
 end
 
+-- The waypoint a leader last dropped in this raid: { map, x, y, yards, from, id }, or nil.
+function Game.RaidArea()
+    return raidArea
+end
+
+local function takeArea(area, from)
+    areaCount = areaCount + 1
+    area.from, area.id = from, areaCount
+    raidArea = area
+end
+
+-- Tells the raid about this player's waypoint, so everyone can see how far away they are.
+local function shareArea()
+    Roster.Update()
+    local a = db.area
+    if not (a and a.x and IsInRaid() and Roster.CanLead(Roster.Me())) then
+        return
+    end
+    takeArea({ map = a.map, x = a.x, y = a.y, yards = a.yards }, Roster.Me())
+    Net.Send("AREA", true, "AREA", "-", areaText({ map = a.map, x = a.x, y = a.y, yards = a.yards or 0 }))
+end
+
 -- Returns nothing, or why it can't.
 function Game.SetWaypoint()
     local x, y, map = Roster.Position("player")
@@ -412,6 +445,7 @@ function Game.SetWaypoint()
     end
     db.area = db.area or {}
     db.area.x, db.area.y, db.area.map = x, y, map
+    shareArea()
 end
 
 -- text: yards, or empty for no boundary. Returns nothing, or why it can't.
@@ -421,7 +455,7 @@ function Game.SetBoundary(text)
         if db.area then
             db.area.yards = nil
         end
-        return
+        return shareArea()
     end
     local yards = tonumber(text)
     if not yards or yards < C.MIN_BOUNDARY then
@@ -429,6 +463,7 @@ function Game.SetBoundary(text)
     end
     db.area = db.area or {}
     db.area.yards = math.floor(yards)
+    shareArea()
 end
 
 -- Yards from this round's waypoint: math.huge in another zone, nil if the round has none or the game won't say.
@@ -694,7 +729,19 @@ function handlers.STOP(roundId, sender)
     end
 end
 
+function handlers.AREA(_, sender, text)
+    local area = Roster.CanLead(sender) and readArea(text)
+    if area then
+        area.yards = area.yards > 0 and area.yards or nil
+        takeArea(area, sender)
+    end
+end
+
 function handlers.NEED(roundId)
+    if raidArea and raidArea.from == Roster.Me() and GetTime() - lastArea > 1 then
+        lastArea = GetTime()
+        shareArea() -- someone new, or back from a reload: they need the waypoint too
+    end
     if not r or GetTime() - lastTeam <= 3 then
         return
     elseif not r.result then
@@ -733,7 +780,7 @@ function Game.Receive(text)
             ns.Print("the raid is using a different version of HideNseek. Make sure you have the newest one.")
         end
         return
-    elseif not db.on and kind ~= "OPEN" and kind ~= "TEAM" and kind ~= "READY" and kind ~= "STOP" then
+    elseif not db.on and kind ~= "OPEN" and kind ~= "TEAM" and kind ~= "READY" and kind ~= "STOP" and kind ~= "AREA" then
         return
     end
     if r and r.heard and r.id == roundId then
@@ -914,6 +961,7 @@ local function tick()
     lastTick = now()
     Roster.Update()
     if not IsInRaid() then
+        raidArea = nil
         outSince = outSince or now()
         if r and not r.result and now() - outSince >= GONE_AFTER then
             ns.Print("you left the raid, so you're out of the round.")

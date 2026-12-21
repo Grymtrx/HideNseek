@@ -4,7 +4,7 @@
 local _, ns = ...
 
 ns.Config = {
-    PROTOCOL = 4,
+    PROTOCOL = 5,
 
     HIDE_TIME = 30,
     SEEK_TIME = 600,

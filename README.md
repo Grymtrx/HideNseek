@@ -15,7 +15,7 @@ Everyone playing needs it. Nobody has to be in the same guild, and everyone stay
 3. Move it into `World of Warcraft\_forever_\Interface\AddOns`, so that `AddOns\HideNseek\HideNseek.toc` exists.
 4. Restart WoW, and check **HideNseek** is ticked under **AddOns**.
 
-**To update:** replace the `HideNseek` folder with the new one, and restart WoW. A `/reload` misses any new files. Everyone playing needs a matching version (1.5.0 or newer for this one). If yours is too old, the ready check shows `old version` beside your name.
+**To update:** replace the `HideNseek` folder with the new one, and restart WoW. A `/reload` misses any new files. Everyone playing needs a matching version (1.6.0 or newer for this one). If yours is too old, the ready check shows `old version` beside your name.
 
 **To work on it:** link this folder into the game instead. In PowerShell:
 
@@ -28,7 +28,7 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 ## Play
 
 1. Get everyone into one raid, standing near each other.
-2. The raid leader or an assistant types `/hns` and clicks **Turn on**. For a play area, they stand in the middle, click **Drop waypoint**, type a boundary in yards (20 or more) and press Enter. Leave it empty for no boundary.
+2. The raid leader or an assistant types `/hns` and clicks **Turn on**. For a play area, they stand in the middle, click **Drop waypoint**, type a boundary in yards (20 or more). Leave it empty for no boundary. Everyone in the raid gets a small **Waypoint** box straight away, showing how far they are (`Waypoint: 142 / 200 yds`, red while outside), so they can walk in before the ready check.
 3. Click **Open ready check**. Teams are random. Everyone clears their target (Escape) and clicks **Ready**, which also turns the addon on for them.
 4. Hiders get 30 seconds. Seekers see a black screen.
 5. Seekers have 10 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
@@ -39,7 +39,7 @@ Everyone moves on foot, at running speed. Seekers can click a hider from further
 
 Random teams are about two seekers to three hiders, with at least one of each, and new ones are dealt every round. The person starting it can press **Shuffle** to deal again, or click a name to change it. If they pick any seekers before opening the ready check, those teams are used instead.
 
-The ready check says who's holding it up: `no addon`, `turned off`, `old version`, `in combat`, `has a target` (a target or a focus) or `out of bounds`. Clicking **Ready** with a target shows a big CLEAR YOUR TARGET: press Escape and you're ready. The person who opened it can click a name to make that player sit out. `not nearby` is only a warning: that player is far away, or possibly on another layer.
+The ready check says who's holding it up: `no addon`, `turned off`, `old version`, `in combat`, `has a target` (a target or a focus) or `out of bounds`. Anyone outside the boundary who clicks **Ready** sees OUTSIDE THE BOUNDARY with their distance, and is ready as soon as they walk in. Clicking **Ready** with a target shows a big CLEAR YOUR TARGET: press Escape and you're ready. The person who opened it can click a name to make that player sit out. `not nearby` is only a warning: that player is far away, or possibly on another layer.
 
 | Command | Does |
 | --- | --- |
@@ -118,7 +118,7 @@ The tests can't check these. Try them in your next round:
 - [ ] The music slider changes the music during a round
 - [ ] New round opens the ready check for everyone
 - [ ] The haunted look: red titles in the spooky font, the glow, the eyes
-- [ ] Drop waypoint works, and the distance counts up as you walk away
+- [ ] Drop waypoint shows everyone the Waypoint box, and the distance counts up as you walk away
 - [ ] Walking past the boundary gives OUT OF BOUNDS
 
 ## Tests

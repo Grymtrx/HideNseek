@@ -28,7 +28,7 @@ local WARNINGS = {
     bounds = "OUT OF BOUNDS",
 }
 
-local lobby, hud, alert
+local lobby, hud, alert, waypointBox
 local hudClosed
 
 local function report(problem)
@@ -239,7 +239,8 @@ local function refreshLobby()
     lobby.main:SetShown(checking or picking or false)
     local ready = checking and round.ready[Roster.Me()] == "ready"
     local waiting = Game.WaitingOn()
-    local label = waiting == "focus" and "Clear your focus" or waiting and "Clear your target"
+    local label = waiting == "bounds" and "Get inside the boundary" or waiting == "focus" and "Clear your focus"
+        or waiting and "Clear your target"
         or ready and "You're ready" or "Ready"
     lobby.main:SetText(checking and label or "Open ready check")
 end
@@ -333,7 +334,12 @@ local function refreshAlert()
     end
     local rule, left = ns.Watch.Warning()
     local waiting = Game.WaitingOn()
-    if waiting then
+    if waiting == "bounds" then
+        local round, distance = Game.Round(), Game.Distance()
+        alert:Show()
+        alert.text:SetText("OUTSIDE THE BOUNDARY\n" .. (distance == math.huge and "Another continent"
+            or ("%d / %d yds"):format(math.floor((distance or 0) + 0.5), round.area.yards)))
+    elseif waiting then
         alert:Show()
         alert.text:SetText(waiting == "focus" and "CLEAR YOUR FOCUS\nType /clearfocus" or "CLEAR YOUR TARGET\nPress Escape")
     else
@@ -385,6 +391,71 @@ local function distanceText(yards, distance)
     end
     local text = ("%d / %d yds"):format(math.floor(distance + 0.5), yards)
     return distance > yards * C.EDGE and "|cffff4d4d" .. text .. "|r" or text
+end
+
+---------------------------------------------------------------- the waypoint box
+
+local boxClosed -- the waypoint whose box was closed
+
+local function buildWaypointBox()
+    waypointBox = ns.Panel("HideNseekWaypointBox", 190, 58, "Waypoint")
+    waypointBox:ClearAllPoints()
+    waypointBox:SetPoint("TOP", 0, -40)
+    waypointBox:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.moved = true
+    end)
+    waypointBox:SetScript("OnHide", function(self)
+        if not self.hiding then -- closed by the player, not put away by us
+            boxClosed = Game.RaidArea() and Game.RaidArea().id
+        end
+    end)
+    waypointBox.text = waypointBox:CreateFontString("HideNseekWaypointDistance", "OVERLAY", "GameFontHighlightLarge")
+    waypointBox.text:SetPoint("TOP", 0, -34)
+end
+
+local function putAway(frame)
+    frame.hiding = true
+    frame:Hide()
+    frame.hiding = nil
+end
+
+-- "Waypoint: 142 / 200 yds" before a round, so everyone can get into place.
+local function refreshWaypointBox()
+    local area = Game.RaidArea()
+    local show = area and not Game.Playing() and boxClosed ~= area.id
+    if not show then
+        if waypointBox and waypointBox:IsShown() then
+            putAway(waypointBox)
+        end
+        return
+    end
+    if not waypointBox then
+        buildWaypointBox()
+    end
+    waypointBox:Show()
+    if not waypointBox.moved then -- under the scoreboard when it's showing, else where the scoreboard goes
+        waypointBox:ClearAllPoints()
+        if hud and hud:IsShown() then
+            waypointBox:SetPoint("TOP", hud, "BOTTOM", 0, -8)
+        else
+            waypointBox:SetPoint("TOP", 0, -40)
+        end
+    end
+    local distance = Game.DistanceTo(area)
+    local text
+    if distance == math.huge then
+        text = "another continent"
+    elseif not distance then
+        text = "?"
+    else
+        text = ("%d"):format(math.floor(distance + 0.5))
+    end
+    text = text .. (area.yards and (" / %d yds"):format(area.yards) or (distance == math.huge and "" or " yds"))
+    if area.yards and distance and distance > area.yards then -- red while outside
+        text = "|cffff4d4d" .. text .. "|r"
+    end
+    waypointBox.text:SetText("Waypoint: " .. text)
 end
 
 local function refreshHud()
@@ -474,4 +545,5 @@ function Window.Refresh()
         lobby.duringRound = Game.Playing()
     end
     refreshHud()
+    refreshWaypointBox()
 end
