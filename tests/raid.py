@@ -126,6 +126,7 @@ class Raid:
         self.rng = random.Random(7)
         self.delay, self.lose, self.double = (0, 0), 0, 0
         self.mail, self.said, self.channels = [], [], []
+        self.longest = 0  # the longest addon message sent
         self.members = [
             dict(guid=f"5826-0A{i:06X}", first=f"P{i}", surname="Og", online=True, leader=i == 0,
                  x=i * 100.0, y=0.0) for i in range(count)
@@ -186,6 +187,7 @@ class Raid:
         if chat:
             client.stub.chat = client.lua.table()
         for text in out:
+            self.longest = max(self.longest, len(text))
             for other in self.all():
                 for _ in range(2 if self.rng.random() < self.double else 1):
                     if other is client or self.rng.random() >= self.lose:

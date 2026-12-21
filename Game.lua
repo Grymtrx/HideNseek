@@ -20,7 +20,7 @@ ns.Game = Game
 Game.setup = {} -- roles the leader picked for the next round. With no seekers in it, teams are random
 
 local GONE_AFTER = 5  -- out of the raid this long means they left, not that the game is still loading
-local PIECE = 180     -- characters of team list in one message
+local LIMIT = 245     -- characters in one addon message: room to spare under the game's 255
 local BELIEVE_GONE = 25 -- believe "they logged out" only if they've been quiet this long for us too
 
 local db
@@ -120,9 +120,12 @@ local function sendTeam(urgent)
     end
     teamSend = teamSend + 1
     Net.Drop("TEAM")
-    local pieces = Net.Pieces(list, PIECE)
+    -- Everything but the list, with two digits each for the piece numbers, sets how much list fits.
+    local area = areaText()
+    local header = table.concat({ "TEAM", C.PROTOCOL, r.id, Roster.Me(), r.start or 0, teamSend, area, 99, 99, "" }, ";")
+    local pieces = Net.Pieces(list, LIMIT - #header)
     for i, piece in ipairs(pieces) do
-        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, areaText(), i, #pieces, piece)
+        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, area, i, #pieces, piece)
     end
 end
 
@@ -355,14 +358,19 @@ function Game.Ready()
         Game.SetOn(true)
     end
     sendReady()
-    if Game.WaitingOnTarget() then
+    local waiting = Game.WaitingOn()
+    if waiting == "focus" then
+        return "clear your focus first (type /clearfocus). You'll be ready as soon as you do"
+    elseif waiting then
         return "clear your target first (press Escape). You'll be ready as soon as you do"
     end
 end
 
--- Clicked Ready, but still has a target or focus.
-function Game.WaitingOnTarget()
-    return Game.Phase() == "ready" and ready and myState() == "target"
+-- Clicked Ready, but still has a "target" or a "focus" (Escape doesn't clear a focus). Or nil.
+function Game.WaitingOn()
+    if Game.Phase() == "ready" and ready and myState() == "target" then
+        return ns.Ask(UnitExists, "target") and "target" or "focus"
+    end
 end
 
 function Game.SetOn(on)
@@ -425,8 +433,12 @@ end
 
 -- Yards from this round's waypoint: math.huge in another zone, nil if the round has none or the game won't say.
 function Game.Distance()
-    local area = r and r.area
-    if not area then
+    return Game.DistanceTo(r and r.area)
+end
+
+-- The same, from any waypoint.
+function Game.DistanceTo(area)
+    if not (area and area.x) then
         return nil
     end
     local x, y, map = Roster.Position("player")

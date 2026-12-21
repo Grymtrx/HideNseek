@@ -40,6 +40,22 @@ Window.Report = report
 
 ---------------------------------------------------------------- the lobby
 
+-- Saves what's typed in the boundary box, if it changed. Returns nothing, or why it can't. A refusal puts the
+-- box back, so it isn't refused twice.
+local function applyBoundary()
+    local area = Game.Area()
+    local saved = area and area.yards and tostring(area.yards) or ""
+    local text = strtrim(lobby.boundary:GetText() or "")
+    if text == saved then
+        return
+    end
+    local problem = Game.SetBoundary(text)
+    if problem then
+        lobby.boundary:SetText(saved)
+    end
+    return problem
+end
+
 local function buildLobby()
     lobby = ns.Panel("HideNseekLobby", WIDTH, 200, "HideNseek")
     lobby.info = lobby:CreateFontString("HideNseekInfo", "OVERLAY", "GameFontHighlight")
@@ -94,9 +110,16 @@ local function buildLobby()
     lobby.boundary:SetTextInsets(5, 5, 0, 0)
     ns.Box(lobby.boundary, { 0.13, 0.10, 0.10 }, 1, { 0.30, 0.12, 0.12 })
     lobby.boundary:SetScript("OnEnterPressed", function(self)
-        report(Game.SetBoundary(self:GetText()))
+        report(applyBoundary())
         self:ClearFocus()
         Window.Refresh()
+    end)
+    lobby.boundary:SetScript("OnEditFocusLost", function()
+        report(applyBoundary())
+        Window.Refresh()
+    end)
+    lobby.boundary:SetScript("OnHide", function(self)
+        self:ClearFocus()
     end)
     lobby.boundary:SetScript("OnEscapePressed", function(self)
         self:ClearFocus()
@@ -113,7 +136,8 @@ local function buildLobby()
         if Game.Phase() == "ready" then
             report(Game.Ready())
         else
-            report(Game.Open())
+            local problem = applyBoundary() -- typed, but Enter never pressed
+            report(problem or Game.Open())
         end
         Window.Refresh()
     end, true)
@@ -194,10 +218,16 @@ local function refreshLobby()
     local area = Game.Area()
     if not (area and area.x) then
         lobby.area:SetText("No waypoint.")
-    elseif area.yards then
-        lobby.area:SetText(("Waypoint set. Boundary %d yds."):format(area.yards))
     else
-        lobby.area:SetText("Waypoint set. No boundary.")
+        local boundary = area.yards and ("Boundary %d yds."):format(area.yards) or "No boundary."
+        local away = Game.DistanceTo(area)
+        if away == math.huge then
+            lobby.area:SetText("Waypoint is on another continent. " .. boundary)
+        elseif away and area.yards and away > area.yards then
+            lobby.area:SetText(("Waypoint is %d yds from you. "):format(math.floor(away + 0.5)) .. boundary)
+        else
+            lobby.area:SetText("Waypoint set. " .. boundary)
+        end
     end
     if not lobby.boundary:HasFocus() then
         lobby.boundary:SetText(area and area.yards and tostring(area.yards) or "")
@@ -208,7 +238,9 @@ local function refreshLobby()
     lobby.shuffle:SetShown(picking or (checking and Game.Starter()) or false)
     lobby.main:SetShown(checking or picking or false)
     local ready = checking and round.ready[Roster.Me()] == "ready"
-    local label = Game.WaitingOnTarget() and "Clear your target" or ready and "You're ready" or "Ready"
+    local waiting = Game.WaitingOn()
+    local label = waiting == "focus" and "Clear your focus" or waiting and "Clear your target"
+        or ready and "You're ready" or "Ready"
     lobby.main:SetText(checking and label or "Open ready check")
 end
 
@@ -300,9 +332,10 @@ local function refreshAlert()
         buildAlert()
     end
     local rule, left = ns.Watch.Warning()
-    if Game.WaitingOnTarget() then
+    local waiting = Game.WaitingOn()
+    if waiting then
         alert:Show()
-        alert.text:SetText("CLEAR YOUR TARGET\nPress Escape")
+        alert.text:SetText(waiting == "focus" and "CLEAR YOUR FOCUS\nType /clearfocus" or "CLEAR YOUR TARGET\nPress Escape")
     else
         alert:SetShown(rule ~= nil)
         if rule then

@@ -1328,3 +1328,60 @@ def test_no_area_no_distance():
     raid.run(1)
     assert not raid[1].g.HideNseekDistance.shown
 
+
+def test_a_full_raid_with_a_far_away_area_still_starts():
+    raid = Raid(count=40, start=False)
+    raid.server = 1797000000.0  # a real server clock: ten digits
+    for i, member in enumerate(raid.members):
+        member["x"], member["y"] = -14354.1 + i * 0.5, -518.2
+    raid.sync()
+    raid.run(0.2)  # so the round ID has the real clock in it
+    play_area(raid, "9999")
+    raid.open(10)
+    for _ in range(12):  # a leader who shuffles a lot: more digits in every team list
+        assert raid.lead.ns.Game.Shuffle() is None
+        raid.run(0.6)
+    raid.ready()
+    raid.run(4)
+    assert {c.phase for c in raid.all()} == {"hiding"}
+    assert raid.longest <= 245  # room to spare under the game's 255
+
+
+def test_a_boundary_typed_without_enter_still_counts():
+    raid = Raid(start=False)
+    raid.lead.slash()
+    raid.lead.stub.click("HideNseekWaypoint")
+    box = raid.lead.g.HideNseekBoundary
+    box.SetText(box, "5")
+    raid.lead.stub.click("HideNseekMain")
+    assert raid.lead.phase is None and "at least 20" in raid.lead.printed()
+    box.SetText(box, "235")
+    raid.lead.stub.click("HideNseekMain")
+    raid.run(1)
+    assert raid[2].round.area.yards == 235
+
+
+def test_a_focus_is_cleared_with_clearfocus():
+    raid = Raid(start=False)
+    raid[2].stub.focus = raid.ids[1]
+    raid.open()
+    raid.ready(but=[2])
+    raid[2].stub.click("HideNseekMain")
+    raid.run(1)
+    assert raid[2].g.HideNseekAlertText.text.startswith("CLEAR YOUR FOCUS")
+    assert "/clearfocus" in raid[2].printed()
+
+
+def test_the_lobby_says_when_the_waypoint_is_far_away():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.lead.slash()
+    raid.members[0]["x"] = 1500.0
+    raid.sync()
+    raid.run(1)
+    assert raid.lead.g.HideNseekArea.text == "Waypoint is 1500 yds from you. Boundary 200 yds."
+    raid.members[0]["map"] = 9
+    raid.sync()
+    raid.run(1)
+    assert raid.lead.g.HideNseekArea.text == "Waypoint is on another continent. Boundary 200 yds."
+
