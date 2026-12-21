@@ -4,7 +4,7 @@
 -- There's no referee. Each player has a role and a number (rev) that goes up with every change, and the
 -- highest number wins everywhere. A player's own addon makes the changes for that player.
 --
--- Roles: "H" hider, "S" seeker, "X" sitting out.
+-- Roles: "H" hider, "S" seeker, "X" sitting out, "D" disqualified for cheating.
 
 local _, ns = ...
 local C = ns.Config
@@ -93,6 +93,9 @@ function Round.Merge(r, guid, role, rev, reason, by, own)
         return false
     end
     if rev > player.rev then
+        if role == "D" and player.role ~= "D" then
+            player.was = player.role -- for an undo
+        end
         player.role, player.rev, player.reason, player.by = role, rev, reason, by
         r.claims[guid] = nil
         return true
@@ -133,12 +136,16 @@ function Round.DueClaims(r, now)
     return due
 end
 
--- Ends the round if it's over. Returns who won the first time it is, then nil.
+-- Ends the round if it's over. Returns who won the first time it is, then nil. With no seekers left (the
+-- last one cheated or left), nobody can win: a stalemate.
 function Round.Finish(r, now)
     if r.result or not r.start then
         return nil
     end
-    if Round.Count(r) == 0 then
+    local hiders, seekers = Round.Count(r)
+    if seekers == 0 then
+        r.result = "stalemate"
+    elseif hiders == 0 then
         r.result = "seekers"
     elseif now >= r.start + C.HIDE_TIME + C.SEEK_TIME + C.SETTLE then
         r.result = "hiders"

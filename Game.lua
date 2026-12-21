@@ -7,7 +7,6 @@
 --   STATUS role;rev;reason;by         what I am, when it changes and every few seconds
 --   CLAIM  hider;rev;sent             I found this hider
 --   FORCE  player;role;rev;reason;by  a change for someone who can't make it: they're gone, or it's an undo
---   CAUGHT kind;hider                 I cheated (sent by the cheater's own addon)
 --   STOP                              the round is cancelled
 --   NEED                              I just got here. What's going on?
 
@@ -83,7 +82,7 @@ function Game.Speaker()
     for _, guid in ipairs(Round.Guids(r)) do
         local player = r.players[guid]
         local here = guid == Roster.Me() or (Roster.Online(guid) and quietFor(guid) < BELIEVE_GONE)
-        if here and not player.gone and player.role ~= "X" then
+        if here and not player.gone and player.role ~= "X" and player.role ~= "D" then
             local rank = Roster.IsLeader(guid) and 1 or Roster.CanLead(guid) and 2 or 3
             if not bestRank or rank < bestRank then
                 best, bestRank = guid, rank
@@ -176,7 +175,7 @@ local function change(guid, role, rev, reason, by, own)
         ns.Watch.Reset()
         sendStatus(true)
     end
-    say(Announce.Change(Roster.Name(guid), reason, Roster.Name(by)))
+    say(Announce.Change(Roster.Name(guid), reason, Roster.Name(by), role))
     if reason == "found" then
         ns.Sound.Play("found")
     elseif Announce.IsCheat(reason) then
@@ -215,9 +214,11 @@ local function finish(result)
     ns.Watch.Reset()
     ns.Blackout.Hide()
     ns.Hide.Restore()
-    ns.Sound.Finish(result ~= "stopped")
+    ns.Sound.Finish(result == "seekers" or result == "hiders")
     if result == "seekers" then
         say("Every hider has been found. The seekers win!")
+    elseif result == "stalemate" then
+        say("Stalemate! There are no seekers left, so nobody wins.")
     elseif result == "hiders" then
         local names = {}
         for _, guid in ipairs(r.winners) do
@@ -379,7 +380,11 @@ function Game.Undo(text)
         return "type /hns undo and a name"
     end
     local exact, partial = {}, {}
-    for _, guid in ipairs(Round.Guids(r, "S")) do
+    local changed = Round.Guids(r, "S")
+    for _, guid in ipairs(Round.Guids(r, "D")) do
+        changed[#changed + 1] = guid
+    end
+    for _, guid in ipairs(changed) do
         local name = Roster.Name(guid):lower()
         if r.players[guid].rev > 0 and name:sub(1, #text) == text then
             partial[#partial + 1] = guid
@@ -399,13 +404,15 @@ function Game.Undo(text)
         return "which one: " .. table.concat(names, ", ") .. "?"
     end
     local guid = found[1]
-    if change(guid, "H", r.players[guid].rev + 1, "undo", Roster.Me()) then
+    local player = r.players[guid]
+    local role = player.role == "D" and player.was or "H"
+    if change(guid, role, player.rev + 1, "undo", Roster.Me()) then
         r.heard[guid] = now() -- a fresh minute, if they were only offline
         sendForce(guid)
     end
 end
 
--- Watch.lua calls these three about this player.
+-- Watch.lua calls these about this player.
 function Game.Found(hider)
     local rev = r.players[hider].rev
     local last = lastClaim[hider]
@@ -428,8 +435,9 @@ function Game.Caught(kind, hider)
     ns.Sound.Play("cheat")
 end
 
+-- Dying makes a hider a seeker. Breaking a rule disqualifies.
 function Game.Break(reason)
-    changeMe("S", reason)
+    changeMe(reason == "died" and "S" or "D", reason)
 end
 
 ---------------------------------------------------------------- messages

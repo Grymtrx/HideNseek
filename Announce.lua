@@ -17,6 +17,10 @@ local CHEATS = {
     instance = "went into an instance",
     stealth = "used stealth",
     invisible = "went invisible",
+    speed = "went too fast",
+    target = "targeted a hider without clicking them",
+    focus = "set a hider as focus",
+    follow = "followed a hider",
 }
 
 function Announce.IsCheat(reason)
@@ -24,9 +28,9 @@ function Announce.IsCheat(reason)
 end
 
 -- What a change to a player sounds like, or nil for one nobody needs to hear about.
-function Announce.Change(name, reason, byName)
+function Announce.Change(name, reason, byName, role)
     if CHEATS[reason] then
-        return name .. " cheated (" .. CHEATS[reason] .. ") and is now a seeker!"
+        return name .. " cheated (" .. CHEATS[reason] .. ") and is disqualified!"
     elseif reason == "found" then
         return name .. " has been found by " .. byName .. "!"
     elseif reason == "left" then
@@ -34,7 +38,7 @@ function Announce.Change(name, reason, byName)
     elseif reason == "died" then
         return name .. " died and is now a seeker."
     elseif reason == "undo" then
-        return name .. " is a hider again."
+        return name .. (role == "S" and " is a seeker again." or " is a hider again.")
     end
 end
 

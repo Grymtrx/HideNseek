@@ -6,6 +6,13 @@ import pytest
 from raid import HIDE, SEEK, SETTLE, STEP, Client, Raid, as_list
 
 FOUND = "P1 Og has been found by P0 Og!"
+DQ = "P1 Og cheated ({}) and is disqualified!"
+STALEMATE = "Stalemate! There are no seekers left, so nobody wins."
+HIDE_SOUND, GONG, LAUGH, CTHUN, FANFARE, GOLD = 569423, 565564, 551682, 546623, 567495, 567413
+
+
+def sounds(client):
+    return [s.file for s in as_list(client.stub.sounds)]
 
 # ---------------------------------------------------------------- the ready check
 
@@ -322,7 +329,7 @@ def test_a_hider_who_never_answers_is_still_found():
     ("mounted", "got on a mount"), ("taxi", "took a flight path"), ("stealth", "used stealth"),
     ("instance", "went into an instance"),
 ])
-def test_five_second_warning_then_seeker(flag, words):
+def test_five_second_warning_then_disqualified(flag, words):
     raid = Raid()
     raid[1].stub.flags[flag] = True
     raid.run(4)
@@ -335,8 +342,10 @@ def test_five_second_warning_then_seeker(flag, words):
     raid.run(4)
     assert raid.agreed() == (3, 1)  # a fresh five seconds
     raid.run(3)
-    assert raid.agreed() == (2, 2)
-    assert raid.said.count(f"P1 Og cheated ({words}) and is now a seeker!") == 1
+    assert raid.agreed() == (2, 1)
+    assert {c.round.players[raid.ids[1]].role for c in raid.all()} == {"D"}
+    assert raid.said.count(DQ.format(words)) == 1
+    assert raid[1].hidden()  # still hidden for them until the round ends
 
 
 @pytest.mark.parametrize("buff", [dict(spellId=3680, name="x"), dict(spellId=1, name="Spell 11392")])
@@ -345,7 +354,7 @@ def test_invisibility(buff):
     table = raid[1].lua.table_from
     raid[1].stub.buffs = table([table(dict(spellId=1243, name="Fortitude")), table(buff)])
     raid.run(7)
-    assert raid.agreed() == (2, 2)
+    assert raid.agreed() == (2, 1)
 
 
 def test_rules_are_for_hiders_only():
@@ -365,6 +374,67 @@ def test_death_swaps_but_feign_death_does_not():
     raid.run(2)
     assert raid.agreed() == (2, 2)
     assert "P1 Og died and is now a seeker." in raid.said
+
+
+def test_a_dq_cannot_win():
+    raid = Raid()
+    raid[1].stub.flags.mounted = True
+    raid.run(6)
+    raid[1].stub.flags.mounted = False
+    raid.run(HIDE + SEEK + SETTLE)
+    assert raid[2].result() == "hiders" and raid[2].winners() == ["P2 Og", "P3 Og"]
+
+
+def test_the_last_hider_dq_means_the_seekers_win():
+    raid = Raid(count=2)
+    raid[1].stub.flags.mounted = True
+    raid.run(6)
+    assert {c.result() for c in raid.all()} == {"seekers"}
+
+
+def test_the_last_seeker_dq_is_a_stalemate():
+    raid = Raid()
+    raid.seek()
+    raid.lead.ns.Game.Break("mounted")
+    raid.run(2)
+    assert {c.result() for c in raid.all()} == {"stalemate"}
+    assert raid.said.count(STALEMATE) == 1
+    assert FANFARE not in sounds(raid[1])
+
+
+def test_the_last_seeker_leaving_is_a_stalemate():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid.lead.ns.Game.Break("mounted")
+    raid.run(2)
+    assert raid.lead.result() is None  # P1 still seeks
+    raid.clients.pop(raid.ids[1])  # P1 leaves, as in test_leaving_the_raid
+    del raid.members[1]
+    raid.sync()
+    raid.run(8)
+    assert {c.result() for c in raid.all()} == {"stalemate"}
+
+
+def test_undo_a_dq_gives_back_the_old_role():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid[1].ns.Game.Break("mounted")
+    raid[3].ns.Game.Break("stealth")
+    raid.run(2)
+    assert raid.agreed() == (2, 1)
+    raid.lead.slash("undo p1")
+    raid.lead.slash("undo p3")
+    raid.run(2)
+    assert raid[1].role == "S" and raid[3].role == "H" and raid.agreed() == (3, 2)
+    assert "P1 Og is a seeker again." in raid.said and "P3 Og is a hider again." in raid.said
+
+
+def test_a_dq_leader_stops_speaking():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid.lead.ns.Game.Break("mounted")
+    raid.run(2)
+    assert {c.ns.Game.Speaker() for c in raid.all()} == {raid.ids[1]}
 
 
 # ---------------------------------------------------------------- ending
@@ -647,13 +717,8 @@ def test_protected_frames_are_left_alone_in_combat():
 
 # ---------------------------------------------------------------- music and sounds
 
-HIDE_SOUND, GONG, LAUGH, CTHUN, FANFARE, GOLD = 569423, 565564, 551682, 546623, 567495, 567413
 PLAYLIST, VOODOO = {53234, 53235, 53232, 53217, 539003}, 53254
 OWN_SOUND = ("0", "1", "0.20999999642372", "0.9")
-
-
-def sounds(client):
-    return [s.file for s in as_list(client.stub.sounds)]
 
 
 def sliders(client):
