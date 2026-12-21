@@ -38,3 +38,20 @@ coordinates (less exact).
 
 - [ ] Drop waypoint works, and the distance counts up as you walk away
 - [ ] Walking past the boundary gives OUT OF BOUNDS
+
+## Before the round (added 2026-12-21, approved)
+
+The owner wants everyone to see their distance as soon as the waypoint is dropped, and nobody outside able
+to ready up.
+
+- **Sharing at once:** dropping a waypoint or setting a boundary (leader or assistant, in a raid) sends it to
+  the raid straight away. Only a leader's or assistant's is taken. The latest one wins.
+- **The waypoint box:** a small haunted box, "Waypoint: 142 / 200 yds" ("Waypoint: 142 yds" with no boundary),
+  red while outside, updating as you move. Shown whenever no round is being played (before, during the ready
+  check, between rounds); the scoreboard takes over during a round. It can be dragged and closed; a new
+  waypoint or boundary brings it back. Shown to players with the addon off too **(my call)**.
+- **Joining or reloading:** the player who dropped it sends it again when asked **(my call)**.
+- **Ready:** clicking Ready while outside shows "OUTSIDE THE BOUNDARY" with the distance, the button says "Get
+  inside the boundary", and they're ready on their own once inside. `out of bounds` still blocks the start.
+- The round still uses the opener's own waypoint **(my call)**.
+- `PROTOCOL` 5, version 1.6.0.
