@@ -1,5 +1,5 @@
--- Watches this player, and nobody else. A seeker finds hiders by clicking them, and is called out for
--- targeting one any other way. A hider gets a warning when they break a rule.
+-- Watches this player, and nobody else. A seeker finds hiders by clicking them. Breaking a rule, on either
+-- side, gives a warning, and not stopping in time disqualifies.
 
 local _, ns = ...
 local C, Ask = ns.Config, ns.Ask
@@ -13,10 +13,12 @@ local QUICK = 0.4        -- longer than this is holding the button to move the c
 
 local mouse = { held = false, world = false, downAt = -100, upAt = -100, over = {} }
 local tagged             -- the hider this seeker clicked, and still has targeted
-local breaking, breakAt  -- the rule this hider is breaking, and since when
+local unclear            -- a hider this seeker targeted with a click that might have been meant for them
+local following          -- who this player is following
+local breaking, breakAt  -- the rule this player is breaking, and since when
 
 function Watch.Reset()
-    tagged, breaking, breakAt = nil, nil, nil
+    tagged, unclear, breaking, breakAt = nil, nil, nil, nil
 end
 
 -- The rule being broken and the seconds left to stop, or nil.
@@ -76,8 +78,9 @@ function Watch.MouseUp()
     end
 end
 
+-- Any other way of targeting a hider is caught by the rule check, which looks at the target every tick.
 function Watch.TargetChanged()
-    tagged = nil
+    tagged, unclear = nil, nil
     if not seekingNow() then
         return
     end
@@ -88,29 +91,29 @@ function Watch.TargetChanged()
     local how = judge(guid)
     if how == "click" then
         tagged = guid
-    elseif how == "other" then
-        ns.Game.Caught("target", guid)
+    elseif how == "unclear" then
+        unclear = guid
     end
 end
 
-function Watch.FocusChanged()
-    local guid = seekingNow() and ns.Roster.GUID("focus")
-    if guid and guid ~= tagged and ns.Game.IsHider(guid) then
-        ns.Game.Caught("focus", guid)
-    end
+function Watch.FocusChanged() end -- the rule check looks at the focus every tick
+
+function Watch.StoppedFollowing()
+    following = nil
 end
 
 function Watch.Following(name)
+    following = nil
     name = ns.Plain(name)
-    if type(name) ~= "string" or not seekingNow() then
+    if type(name) ~= "string" then
         return
     end
     -- The game might give the first name, or both joined by a space or a dash.
     name = name:gsub("%-", " ")
     for _, guid in ipairs(ns.Roster.Guids()) do
         local full = ns.Roster.Name(guid)
-        if ns.Game.IsHider(guid) and (full == name or full:match("^%S+") == name) then
-            ns.Game.Caught("follow", guid)
+        if full == name or full:match("^%S+") == name then
+            following = guid
             return
         end
     end
@@ -143,25 +146,61 @@ local function unseen()
     return false
 end
 
-local function brokenRule()
+---------------------------------------------------------------- everyone
+
+-- The speeds the player can move at, not how fast they're moving now, so falls and knockbacks don't count.
+local function tooFast()
+    local ok, _, run, _, swim = pcall(GetUnitSpeed, "player")
+    if not ok then
+        return false
+    end
+    run, swim = ns.Plain(run), ns.Plain(swim)
+    local limit = C.SPEED_LIMIT
+    return (type(run) == "number" and run > C.RUN_SPEED * limit + 0.01)
+        or (type(swim) == "number" and swim > C.SWIM_SPEED * limit + 0.01)
+end
+
+local function isHider(unit)
+    local guid = ns.Roster.GUID(unit)
+    return guid ~= nil and ns.Game.IsHider(guid) and guid
+end
+
+local function brokenRule(role)
     if Ask(UnitOnTaxi, "player") then -- before mounts, because the game calls a flight path a mount too
         return "flight"
     elseif Ask(IsMounted) then
         return "mounted"
-    elseif Ask(IsInInstance) then
-        return "instance"
-    elseif Ask(IsStealthed) then
-        return "stealth"
-    elseif unseen() then
-        return "invisible"
+    elseif tooFast() then
+        return "speed"
+    elseif role == "H" then
+        if Ask(IsInInstance) then
+            return "instance"
+        elseif Ask(IsStealthed) then
+            return "stealth"
+        elseif unseen() then
+            return "invisible"
+        end
+    else
+        local target = isHider("target")
+        if target and target ~= tagged and target ~= unclear then
+            return "target"
+        elseif isHider("focus") then
+            return "focus"
+        elseif following and ns.Game.IsHider(following) then
+            return "follow"
+        end
     end
 end
 
-local function checkHider()
+local function checkPlayer(role)
     if Ask(UnitIsDeadOrGhost, "player") and not Ask(UnitIsFeignDeath, "player") then
-        return ns.Game.Break("died")
+        breaking, breakAt = nil, nil
+        if role == "H" then
+            ns.Game.Break("died")
+        end
+        return
     end
-    local rule = brokenRule()
+    local rule = brokenRule(role)
     if not rule then
         breaking, breakAt = nil, nil
         return
@@ -181,8 +220,8 @@ end
 
 function Watch.Tick()
     local phase, role = ns.Game.Phase(), ns.Game.MyRole()
-    if role == "H" and (phase == "hiding" or phase == "seeking") then
-        checkHider()
+    if (role == "H" or role == "S") and (phase == "hiding" or phase == "seeking") then
+        checkPlayer(role)
     else
         breaking, breakAt = nil, nil
     end

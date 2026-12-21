@@ -20,6 +20,10 @@ local WARNINGS = {
     instance = "LEAVE THE INSTANCE",
     stealth = "LEAVE STEALTH",
     invisible = "CANCEL YOUR INVISIBILITY",
+    speed = "SLOW DOWN",
+    target = "CLEAR YOUR TARGET",
+    focus = "CLEAR YOUR FOCUS",
+    follow = "STOP FOLLOWING",
 }
 
 local lobby, hud, alert

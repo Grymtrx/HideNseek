@@ -42,16 +42,6 @@ function Announce.Change(name, reason, byName, role)
     end
 end
 
-local CAUGHT = {
-    target = "%s cheated: targeted %s without clicking them!",
-    focus = "%s cheated: set %s as focus without clicking them!",
-    follow = "%s cheated: used /follow on %s!",
-}
-
-function Announce.Caught(name, kind, hiderName)
-    return CAUGHT[kind] and CAUGHT[kind]:format(name, hiderName)
-end
-
 local function post(text)
     local locked = C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
     if not IsInRaid() or (issecretvalue and issecretvalue(locked)) or locked then

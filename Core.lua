@@ -55,6 +55,7 @@ function on.GLOBAL_MOUSE_UP() ns.Watch.MouseUp() end
 function on.PLAYER_TARGET_CHANGED() ns.Watch.TargetChanged() end
 function on.PLAYER_FOCUS_CHANGED() ns.Watch.FocusChanged() end
 function on.AUTOFOLLOW_BEGIN(name) ns.Watch.Following(name) end
+function on.AUTOFOLLOW_END() ns.Watch.StoppedFollowing() end
 function on.CHAT_MSG_RAID_WARNING(text) ns.Announce.HeardWarning(text) end
 
 function on.CHAT_MSG_ADDON(prefix, text, channel)

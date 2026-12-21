@@ -120,6 +120,10 @@ function InCombatLockdown() return STUB.combat end
 function GetTime() return STUB.now end
 function GetServerTime() return math.floor(STUB.server) end
 function IsMounted() return STUB.flags.mounted or false end
+function GetUnitSpeed()
+    local s = STUB.speed or {}
+    return s.current or 0, s.run or 7, s.flight or 7, s.swim or 4.722
+end
 function IsStealthed() return STUB.flags.stealth or false end
 function UnitOnTaxi() return STUB.flags.taxi or false end
 function IsInInstance() return STUB.flags.instance or false, "none" end

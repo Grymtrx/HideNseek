@@ -78,6 +78,10 @@ class Client:
             s.fire("GLOBAL_MOUSE_UP")
         s.mouseover = s.focusFrame = None
 
+    def clear_target(self):
+        self.stub.target = None
+        self.stub.fire("PLAYER_TARGET_CHANGED")
+
     @property
     def round(self):
         return self.ns.Game.Round()

@@ -29,7 +29,7 @@ local nextBeat = 0
 local lastTick
 local gone = {}      -- players missing from the raid, and since when
 local outSince       -- when this player was last seen outside a raid
-local lastCaught, lastClaim = -100, {}
+local lastClaim = {}
 local lastNeed, lastTeam = -100, -100
 local teamSend, teamDirty, parts = 0, nil, nil
 local lastPhase
@@ -425,16 +425,6 @@ function Game.Found(hider)
     end
 end
 
-function Game.Caught(kind, hider)
-    if GetTime() - lastCaught < C.CALLOUT_GAP then
-        return
-    end
-    lastCaught = GetTime()
-    Net.Send("CAUGHT", true, "CAUGHT", r.id, kind, hider)
-    say(Announce.Caught(Roster.Name(Roster.Me()), kind, Roster.Name(hider)))
-    ns.Sound.Play("cheat")
-end
-
 -- Dying makes a hider a seeker. Breaking a rule disqualifies.
 function Game.Break(reason)
     changeMe(reason == "died" and "S" or "D", reason)
@@ -586,13 +576,6 @@ function handlers.FORCE(roundId, sender, guid, role, rev, reason, by)
     end
     if allowed and change(guid, role, rev, reason ~= "" and reason or nil, by ~= "" and by or nil) and reason == "undo" then
         r.heard[guid] = now()
-    end
-end
-
-function handlers.CAUGHT(roundId, sender, kind, hider)
-    if r and r.id == roundId and playing() then
-        say(Announce.Caught(Roster.Name(sender), kind, Roster.Name(hider)))
-        ns.Sound.Play("cheat")
     end
 end
 

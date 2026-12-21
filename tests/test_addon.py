@@ -240,20 +240,6 @@ def test_duel_range_when_positions_are_hidden():
     assert raid.agreed() == (2, 2)
 
 
-@pytest.mark.parametrize("how", ["tar", "frame", "camera"])
-def test_cheating_by_target_is_called_out_and_never_a_find(how):
-    raid = Raid()
-    raid.seek()
-    raid.near(0, 1)
-    raid[0].target(raid.ids[1], how)
-    raid.run(4)
-    assert raid.agreed() == (3, 1)
-    assert raid.said.count("P0 Og cheated: targeted P1 Og without clicking them!") == 1
-    raid[0].target(raid.ids[1], how)  # within ten seconds: no flood
-    raid.run(1)
-    assert len(raid.about("cheated")) == 1
-
-
 def test_an_unclear_click_is_neither_a_find_nor_an_accusation():
     raid = Raid()
     raid.seek()
@@ -261,33 +247,7 @@ def test_an_unclear_click_is_neither_a_find_nor_an_accusation():
     raid[0].target(raid.ids[1], "near")
     raid.run(4)
     assert raid.agreed() == (3, 1) and not raid.about("cheated")
-
-
-def test_targeted_before_seeking_needs_a_click():
-    raid = Raid()
-    raid.near(0, 1)
-    raid[0].target(raid.ids[1], "tar")  # while the screen is black
-    raid.seek()
-    raid.run(3)
-    assert raid.agreed() == (3, 1) and not raid.about("cheated")
-    s = raid[0].stub
-    s.mouseover = raid.ids[1]
-    s.fire("GLOBAL_MOUSE_DOWN")
-    s.fire("GLOBAL_MOUSE_UP")
-    raid.run(2)
-    assert raid.agreed() == (2, 2)
-
-
-def test_follow_and_focus():
-    raid = Raid()
-    raid.seek()
-    raid[0].stub.fire("AUTOFOLLOW_BEGIN", "P2-Og")
-    raid.run(11)
-    raid[0].stub.focus = raid.ids[1]
-    raid[0].stub.fire("PLAYER_FOCUS_CHANGED")
-    raid.run(1)
-    assert raid.about("cheated") == [
-        "P0 Og cheated: used /follow on P2 Og!", "P0 Og cheated: set P1 Og as focus without clicking them!"]
+    assert not raid[0].g.HideNseekAlert.shown
 
 
 def test_hiders_may_target_anyone():
@@ -320,6 +280,121 @@ def test_a_hider_who_never_answers_is_still_found():
     assert raid.lead.score() == (3, 1)
     raid.run(2)
     assert {raid[i].score() for i in (0, 2, 3)} == {(2, 2)}
+
+
+def fast(client, **speed):
+    client.stub.speed = client.lua.table_from(speed)
+
+
+@pytest.mark.parametrize("kind", ["run", "swim"])
+def test_too_fast_on_either_side(kind):
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    fast(raid[1], **{kind: 8.2 if kind == "run" else 5.5})  # a seeker
+    fast(raid[2], **{kind: 8.2 if kind == "run" else 5.5})  # a hider
+    raid.run(4)
+    assert raid[1].g.HideNseekAlertText.text.startswith("SLOW DOWN") and raid.agreed() == (3, 2)
+    raid.run(3)
+    assert raid.agreed() == (2, 1)
+    assert "P1 Og cheated (went too fast) and is disqualified!" in raid.said
+
+
+def test_fifteen_percent_and_falling_are_fine():
+    raid = Raid()
+    raid.seek()
+    fast(raid[1], run=7 * 1.15, swim=4.722 * 1.15, current=60)
+    raid.run(8)
+    assert raid.agreed() == (3, 1) and not raid[1].g.HideNseekAlert.shown
+
+
+def test_a_flight_path_is_called_a_flight_path():
+    raid = Raid()
+    raid[1].stub.flags.taxi = True
+    fast(raid[1], run=30)
+    raid.run(7)
+    assert DQ.format("took a flight path") in raid.said
+
+
+def test_seekers_may_not_mount_but_may_stealth():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid[1].stub.flags.mounted = True
+    raid[0].stub.flags.stealth = True
+    raid.run(7)
+    assert raid[1].role == "D" and raid[0].role == "S"
+
+
+def test_the_dead_are_not_checked():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid[1].stub.flags.dead = True
+    fast(raid[1], run=10)
+    raid.run(7)
+    assert raid[1].role == "S"
+
+
+@pytest.mark.parametrize("how", ["tar", "frame", "camera"])
+def test_a_wrong_target_warns_then_disqualifies(how):
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid.near(1, 2)
+    raid[1].target(raid.ids[2], how)
+    raid.run(4)
+    assert raid[1].g.HideNseekAlertText.text.startswith("CLEAR YOUR TARGET")
+    assert raid.agreed() == (3, 2)  # never a find
+    raid.run(3)
+    assert raid[1].role == "D"
+    assert "P1 Og cheated (targeted a hider without clicking them) and is disqualified!" in raid.said
+
+
+def test_clearing_the_target_in_time():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid[1].target(raid.ids[2], "tar")
+    raid.run(3)
+    raid[1].clear_target()
+    raid.run(5)
+    assert raid[1].role == "S" and not raid.about("cheated")
+
+
+def test_targeted_while_the_screen_is_black():
+    raid = Raid(count=5, seekers=2)
+    raid[1].target(raid.ids[2], "tar")
+    raid.run(7)
+    assert raid[1].role == "D"
+
+
+def test_a_target_kept_from_before_the_round():
+    raid = Raid(count=5, seekers=2)
+    raid[1].stub.target = raid.ids[2]  # no event: it was there all along
+    raid.run(7)
+    assert raid[1].role == "D"
+
+
+def test_follow_and_focus():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid[1].stub.fire("AUTOFOLLOW_BEGIN", "P2-Og")
+    raid.run(3)
+    assert raid[1].g.HideNseekAlertText.text.startswith("STOP FOLLOWING")
+    raid[1].stub.fire("AUTOFOLLOW_END")
+    raid.run(5)
+    assert raid[1].role == "S"
+    raid[1].stub.focus = raid.ids[2]
+    raid[1].stub.fire("PLAYER_FOCUS_CHANGED")
+    raid.run(7)
+    assert "P1 Og cheated (set a hider as focus) and is disqualified!" in raid.said
+
+
+def test_found_during_a_warning_is_found():
+    raid = Raid()
+    raid.seek()
+    raid[1].stub.flags.mounted = True
+    raid.run(2)
+    raid.catch(0, 1)
+    raid[1].stub.flags.mounted = False
+    raid.run(6)
+    assert raid[1].role == "S" and raid[1].round.players[raid.ids[1]].reason == "found"
 
 
 # ---------------------------------------------------------------- hider rules
@@ -355,14 +430,6 @@ def test_invisibility(buff):
     raid[1].stub.buffs = table([table(dict(spellId=1243, name="Fortitude")), table(buff)])
     raid.run(7)
     assert raid.agreed() == (2, 1)
-
-
-def test_rules_are_for_hiders_only():
-    raid = Raid()
-    raid.seek()
-    raid[0].stub.flags.mounted = True
-    raid.run(8)
-    assert raid.agreed() == (3, 1) and not raid.about("cheated")
 
 
 def test_death_swaps_but_feign_death_does_not():
