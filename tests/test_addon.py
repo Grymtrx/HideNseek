@@ -1124,6 +1124,8 @@ def test_new_round_button():
     raid = Raid()
     raid.run(HIDE + SEEK + SETTLE)
     assert raid.lead.g.HideNseekNewRound.shown and not raid[1].g.HideNseekNewRound.shown
+    assert raid[1].g.HideNseekWaiting.shown and not raid.lead.g.HideNseekWaiting.shown
+    assert raid[1].g.HideNseekWaiting.text == "Waiting for the raid leader to start a new round"
     raid.lead.stub.click("HideNseekNewRound")
     raid.run(2)
     assert {c.phase for c in raid.all()} == {"ready"} and raid[1].g.HideNseekLobby.shown

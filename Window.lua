@@ -225,6 +225,11 @@ local function buildHud()
         report(Game.Open())
         Window.Open()
     end, true)
+    hud.waiting = hud:CreateFontString("HideNseekWaiting", "OVERLAY", "GameFontHighlightSmall")
+    hud.waiting:SetPoint("BOTTOM", 0, 14)
+    hud.waiting:SetWidth(210)
+    hud.waiting:SetTextColor(ns.MUTED[1], ns.MUTED[2], ns.MUTED[3])
+    hud.waiting:SetText("Waiting for the raid leader to start a new round")
 end
 
 -- The big warning. Over everything, the black screen included, and kept when the interface is hidden (Alt-Z) or
@@ -323,9 +328,11 @@ local function refreshHud()
     hud.music:ClearAllPoints()
     hud.music:SetPoint("TOP", 0, -y - 2)
     y = y + 22
-    local again = phase == "over" and IsInRaid() and Roster.CanLead(Roster.Me()) or false
+    local over = phase == "over" and IsInRaid()
+    local again = over and Roster.CanLead(Roster.Me()) or false
     hud.newRound:SetShown(again)
-    if again then
+    hud.waiting:SetShown(over and not again or false)
+    if over then
         y = y + 32
     end
     hud:SetHeight(y + 4)
