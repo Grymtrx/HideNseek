@@ -32,6 +32,7 @@ end
 function methods:RegisterEvent(event) self.events[event] = true end
 function methods:SetScript(kind, fn) self.scripts[kind] = fn end
 function methods:SetText(text) self.text = text end
+function methods:GetText() return self.text end
 function methods:GetStringHeight() return 14 end
 function methods:SetAlpha(alpha) self.alphaSet = alpha end
 function methods:Show() touch(self) self.shown = true end

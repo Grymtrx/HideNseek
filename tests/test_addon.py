@@ -1289,3 +1289,42 @@ def test_a_boundary_under_twenty_is_refused():
     assert "at least 20" in raid.lead.ns.Game.SetBoundary("2")
     assert raid.lead.ns.Game.Area().yards == 200
 
+
+def test_lobby_sets_the_play_area():
+    raid = Raid(start=False)
+    raid.lead.slash()
+    g = raid.lead.g
+    assert g.HideNseekArea.text == "No waypoint."
+    raid.lead.stub.click("HideNseekWaypoint")
+    box = g.HideNseekBoundary
+    box.SetText(box, "200")
+    box.scripts.OnEnterPressed(box)
+    raid.run(1)
+    assert g.HideNseekArea.text == "Waypoint set. Boundary 200 yds."
+    box.SetText(box, "5")
+    box.scripts.OnEnterPressed(box)
+    raid.run(1)
+    assert "at least 20" in raid.lead.printed() and g.HideNseekArea.text == "Waypoint set. Boundary 200 yds."
+    raid[1].slash()
+    raid.run(1)
+    assert raid[1].g.HideNseekLobby.shown and not raid[1].g.HideNseekWaypoint.shown  # leaders only
+
+
+def test_the_scoreboard_shows_the_distance():
+    raid = started_with_area()
+    raid.seek()
+    assert raid[1].g.HideNseekDistance.text == "100 / 200 yds"
+    raid.members[1]["x"] = 190.0
+    raid.sync()
+    raid.run(1)
+    assert raid[1].g.HideNseekDistance.text == "|cffff4d4d190 / 200 yds|r"
+    raid[1].stub.noPositions = True
+    raid.run(1)
+    assert raid[1].g.HideNseekDistance.text == "? / 200 yds"
+
+
+def test_no_area_no_distance():
+    raid = Raid()
+    raid.run(1)
+    assert not raid[1].g.HideNseekDistance.shown
+
