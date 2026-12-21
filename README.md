@@ -32,14 +32,14 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 3. Click **Open ready check**. Teams are random. Everyone clears their target (Escape) and clicks **Ready**, which also turns the addon on for them.
 4. Hiders get 30 seconds. Seekers see a black screen.
 5. Seekers have 10 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
-6. Hiders still hidden at 0:00 win. If everyone's found, the seekers win. If there are no seekers left, it's a stalemate and nobody wins.
+6. Hiders still hidden at 0:00 win. If everyone's found, the seekers win. If there are no seekers left, the hiders still hidden win straight away.
 7. When it's over, the raid leader or an assistant clicks **New round** on the scoreboard to go again.
 
 Everyone moves on foot, at running speed. Seekers can click a hider from further away: it counts once they get within 5 yards, if that hider is still their target.
 
 Random teams are about two seekers to three hiders, with at least one of each, and new ones are dealt every round. The person starting it can press **Shuffle** to deal again, or click a name to change it. If they pick any seekers before opening the ready check, those teams are used instead.
 
-The ready check says who's holding it up: `no addon`, `turned off`, `old version`, `in combat` or `has a target` (a target or a focus: clear it with Escape). The person who opened it can click a name to make that player sit out. `not nearby` is only a warning: that player is far away, or possibly on another layer.
+The ready check says who's holding it up: `no addon`, `turned off`, `old version`, `in combat` or `has a target` (a target or a focus). Clicking **Ready** with a target shows a big CLEAR YOUR TARGET: press Escape and you're ready. The person who opened it can click a name to make that player sit out. `not nearby` is only a warning: that player is far away, or possibly on another layer.
 
 | Command | Does |
 | --- | --- |
@@ -91,7 +91,7 @@ Breaking a rule shows a big warning with a 5-second countdown. Stop in time and 
 
 **Disqualified** players are announced, listed on everyone's scoreboard as DQ'd, and can't win. Everything stays hidden for them until the round ends. Everyone else's game puts them on its ignore list, so they sit the round out in silence. They come off it as soon as the round ends, is stopped, or the DQ is undone, even after a crash. Anyone you had already ignored yourself stays ignored. If your ignore list is full, they're skipped.
 
-If the last hider is disqualified, the seekers win. If the last seeker is, or leaves the raid, it's a **stalemate**: nobody wins, and nobody is ignored.
+If the last hider is disqualified, the seekers win. If the last seeker is, or leaves the raid, the hiders still hidden win straight away, and nobody is ignored.
 
 Dying makes a hider a seeker, without the word "cheated". Logging out or turning the addon off does the same after a minute.
 

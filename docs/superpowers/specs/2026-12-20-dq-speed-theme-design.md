@@ -1,6 +1,7 @@
 # HideNseek: disqualifying cheaters, speed limits, and the haunted look
 
-Status: designed 2026-12-20, after the first test with friends. Builds on
+Status: designed 2026-12-20, after the first test with friends. Changed 2026-12-21 by the owner: no
+stalemate (no seekers left means the hiders win), and clicking Ready with a target shows CLEAR YOUR TARGET. Builds on
 `2026-12-19-hidenseek-design.md`, and changes it where this says so.
 
 Points marked **(my call)** were not decided by the owner. They are proposals and easy to change.

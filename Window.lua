@@ -76,7 +76,7 @@ local function buildLobby()
     end)
     lobby.main = ns.Button(lobby, "HideNseekMain", "", 150, 28, "BOTTOMRIGHT", -12, 10, function()
         if Game.Phase() == "ready" then
-            Game.Ready()
+            report(Game.Ready())
         else
             report(Game.Open())
         end
@@ -159,7 +159,8 @@ local function refreshLobby()
     lobby.shuffle:SetShown(picking or (checking and Game.Starter()) or false)
     lobby.main:SetShown(checking or picking or false)
     local ready = checking and round.ready[Roster.Me()] == "ready"
-    lobby.main:SetText(checking and (ready and "You're ready" or "Ready") or "Open ready check")
+    local label = Game.WaitingOnTarget() and "Clear your target" or ready and "You're ready" or "Ready"
+    lobby.main:SetText(checking and label or "Open ready check")
 end
 
 ---------------------------------------------------------------- the score
@@ -244,9 +245,14 @@ local function refreshAlert()
         buildAlert()
     end
     local rule, left = ns.Watch.Warning()
-    alert:SetShown(rule ~= nil)
-    if rule then
-        alert.text:SetText(WARNINGS[rule] .. "\n" .. left)
+    if Game.WaitingOnTarget() then
+        alert:Show()
+        alert.text:SetText("CLEAR YOUR TARGET\nPress Escape")
+    else
+        alert:SetShown(rule ~= nil)
+        if rule then
+            alert.text:SetText(WARNINGS[rule] .. "\n" .. left)
+        end
     end
 end
 
@@ -260,8 +266,6 @@ local function roleText(round, phase)
             return "The seekers win!"
         elseif round.result == "stopped" then
             return "The round was stopped."
-        elseif round.result == "stalemate" then
-            return "Stalemate! Nobody wins."
         end
         local names = {}
         for i, guid in ipairs(round.winners) do
@@ -302,7 +306,7 @@ local function refreshHud()
     hud:Show()
     local hiders, seekers = Round.Count(round)
     hud.clock:SetText(phase == "over" and "" or clock(Round.Left(round, Game.Now())))
-    hud.score:SetText(("Hiders |cffe8e2d6%d|r    Seekers |cffff4d4d%d|r"):format(hiders, seekers))
+    hud.score:SetText(("Hiders |cff40ff40%d|r    Seekers |cffff4d4d%d|r"):format(hiders, seekers))
     hud.role:SetText(roleText(round, phase))
     local y = 66 + math.max(16, math.ceil(hud.role:GetStringHeight() or 0)) + 6
     local dqs = {}

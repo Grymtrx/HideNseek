@@ -221,17 +221,17 @@ local function finish(result)
     ns.Watch.Reset()
     ns.Blackout.Hide()
     ns.Hide.Restore()
-    ns.Sound.Finish(result == "seekers" or result == "hiders")
+    ns.Sound.Finish(result ~= "stopped")
     if result == "seekers" then
         say("Every hider has been found. The seekers win!")
-    elseif result == "stalemate" then
-        say("Stalemate! There are no seekers left, so nobody wins.")
     elseif result == "hiders" then
         local names = {}
         for _, guid in ipairs(r.winners) do
             names[#names + 1] = Roster.Name(guid)
         end
-        local heading = "Time's up! The winning " .. (#names == 1 and "hider:" or "hiders:")
+        local _, seekers = Round.Count(r)
+        local heading = (seekers == 0 and "No seekers left! The winning " or "Time's up! The winning ")
+            .. (#names == 1 and "hider:" or "hiders:")
         Announce.List(heading, names, speaking())
     else
         say("Hide and seek was stopped.")
@@ -325,6 +325,7 @@ function Game.Shuffle()
     end
 end
 
+-- Returns nothing, or why it can't start yet.
 function Game.Ready()
     if Game.Phase() ~= "ready" then
         return
@@ -334,6 +335,14 @@ function Game.Ready()
         Game.SetOn(true)
     end
     sendReady()
+    if Game.WaitingOnTarget() then
+        return "clear your target first (press Escape). You'll be ready as soon as you do"
+    end
+end
+
+-- Clicked Ready, but still has a target or focus.
+function Game.WaitingOnTarget()
+    return Game.Phase() == "ready" and ready and myState() == "target"
 end
 
 function Game.SetOn(on)

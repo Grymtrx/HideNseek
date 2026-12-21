@@ -7,7 +7,7 @@ from raid import HIDE, SEEK, SETTLE, STEP, Client, Raid, as_list
 
 FOUND = "P1 Og has been found by P0 Og!"
 DQ = "P1 Og cheated ({}) and is disqualified!"
-STALEMATE = "Stalemate! There are no seekers left, so nobody wins."
+NO_SEEKERS = "No seekers left! The winning hiders: P1 Og, P2 Og, P3 Og"
 HIDE_SOUND, GONG, LAUGH, CTHUN, FANFARE, GOLD = 569423, 565564, 551682, 546623, 567495, 567413
 
 
@@ -58,6 +58,23 @@ def test_combat_blocks_the_start():
     raid[1].stub.combat = False
     raid.run(3)
     assert raid.lead.phase == "hiding"
+
+
+def test_clicking_ready_with_a_target_says_so():
+    raid = Raid(start=False)
+    raid[2].stub.target = raid.ids[1]
+    raid.open()
+    raid.ready(but=[2])
+    raid[2].stub.click("HideNseekMain")  # the Ready button
+    raid.run(1)
+    assert raid[2].g.HideNseekMain.text == "Clear your target"
+    alert = raid[2].g.HideNseekAlert
+    assert alert.shown and alert.text.text.startswith("CLEAR YOUR TARGET")
+    assert "clear your target" in raid[2].printed()
+    assert not raid[1].g.HideNseekAlert.shown
+    raid[2].clear_target()
+    raid.run(3)
+    assert raid.lead.phase == "hiding" and not raid[2].g.HideNseekAlert.shown  # ready without clicking again
 
 
 @pytest.mark.parametrize("unit", ["target", "focus"])
@@ -488,17 +505,17 @@ def test_the_last_hider_dq_means_the_seekers_win():
     assert {c.result() for c in raid.all()} == {"seekers"}
 
 
-def test_the_last_seeker_dq_is_a_stalemate():
+def test_the_last_seeker_dq_means_the_hiders_win():
     raid = Raid()
     raid.seek()
     raid.lead.ns.Game.Break("mounted")
     raid.run(2)
-    assert {c.result() for c in raid.all()} == {"stalemate"}
-    assert raid.said.count(STALEMATE) == 1
-    assert FANFARE not in sounds(raid[1])
+    assert {c.result() for c in raid.all()} == {"hiders"}
+    assert raid[1].winners() == ["P1 Og", "P2 Og", "P3 Og"]
+    assert raid.said.count(NO_SEEKERS) == 1
 
 
-def test_the_last_seeker_leaving_is_a_stalemate():
+def test_the_last_seeker_leaving_means_the_hiders_win():
     raid = Raid(count=5, seekers=2)
     raid.seek()
     raid.lead.ns.Game.Break("mounted")
@@ -508,7 +525,7 @@ def test_the_last_seeker_leaving_is_a_stalemate():
     del raid.members[1]
     raid.sync()
     raid.run(8)
-    assert {c.result() for c in raid.all()} == {"stalemate"}
+    assert {c.result() for c in raid.all()} == {"hiders"}
 
 
 def test_undo_a_dq_gives_back_the_old_role():
@@ -623,7 +640,7 @@ def test_undo_and_turning_off_take_it_back():
     assert ignoring(raid) == []
 
 
-def test_a_stalemate_ignores_nobody():
+def test_the_last_seeker_dq_ignores_nobody():
     raid = Raid()
     raid.seek()
     raid.lead.ns.Game.Break("mounted")
@@ -1089,17 +1106,18 @@ def test_the_windows():
     assert raid[2].g.HideNseekRole.text == "Winners: P1 Og, P2 Og, P3 Og"
 
 
-def test_the_scoreboard_lists_dqs_and_stalemates():
+def test_the_scoreboard_lists_dqs():
     raid = Raid(count=5, seekers=2)
     raid.seek()
     raid[3].ns.Game.Break("stealth")
     raid.run(2)
     assert raid[2].g.HideNseekDQ.text == "DQ'd: P3 Og" and raid[2].g.HideNseekDQ.shown
+    assert "Hiders |cff40ff402|r" in raid[2].g.HideNseekCounts.text  # bright green
     assert raid[3].g.HideNseekRole.text == "You're disqualified."
     for i in (0, 1):
         raid[i].ns.Game.Break("mounted")
     raid.run(2)
-    assert raid[2].g.HideNseekRole.text == "Stalemate! Nobody wins."
+    assert raid[2].g.HideNseekRole.text == "Winners: P2 Og, P4 Og"
 
 
 def test_new_round_button():

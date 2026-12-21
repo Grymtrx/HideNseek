@@ -136,17 +136,16 @@ function Round.DueClaims(r, now)
     return due
 end
 
--- Ends the round if it's over. Returns who won the first time it is, then nil. With no seekers left (the
--- last one cheated or left), nobody can win: a stalemate.
+-- Ends the round if it's over. Returns who won the first time it is, then nil.
 function Round.Finish(r, now)
     if r.result or not r.start then
         return nil
     end
     local hiders, seekers = Round.Count(r)
-    if seekers == 0 then
-        r.result = "stalemate"
-    elseif hiders == 0 then
+    if hiders == 0 then
         r.result = "seekers"
+    elseif seekers == 0 then
+        r.result = "hiders" -- the last seeker cheated or left: whoever is still hidden wins
     elseif now >= r.start + C.HIDE_TIME + C.SEEK_TIME + C.SETTLE then
         r.result = "hiders"
     end
