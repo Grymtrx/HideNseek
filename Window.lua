@@ -406,7 +406,8 @@ local function buildWaypointBox()
         self.moved = true
     end)
     waypointBox:SetScript("OnHide", function(self)
-        if not self.hiding then -- closed by the player, not put away by us
+        -- Closed by the player: not put away by us, and not the whole interface hiding (Alt-Z, a cutscene).
+        if not self.hiding and not self:IsShown() then
             boxClosed = Game.RaidArea() and Game.RaidArea().id
         end
     end)

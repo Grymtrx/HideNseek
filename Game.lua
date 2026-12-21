@@ -38,6 +38,9 @@ local lastPhase
 local notMine        -- a round we joined the raid too late for
 local raidArea       -- the waypoint a leader last dropped, for everyone to walk to before a round
 local areaCount, lastArea = 0, -100
+local seen = {}      -- raid members who already know about this player's waypoint
+local loadedAt = 0
+local shareArea      -- defined with the play area, below
 
 local function now()
     return GetServerTime()
@@ -169,7 +172,8 @@ local function sendReady()
 end
 
 local function askWhatsGoingOn(roundId)
-    if db.on and (not roundId or roundId ~= notMine) and IsInRaid() and GetTime() - lastNeed > 10 then
+    -- Also with the addon off: they still need the waypoint.
+    if (not roundId or roundId ~= notMine) and IsInRaid() and GetTime() - lastNeed > 10 then
         lastNeed = GetTime()
         Net.Send("NEED", false, "NEED", r and r.id or "-")
     end
@@ -297,6 +301,9 @@ function Game.Open()
         fresh.area = { map = area.map, x = area.x, y = area.y, yards = area.yards }
     end
     r = fresh
+    if r.area then
+        shareArea() -- everyone's box shows the waypoint this round will use
+    end
     r.ready, r.openedAt = {}, now()
     ready = false
     Net.Send("OPEN", true, "OPEN", r.id)
@@ -420,20 +427,34 @@ function Game.RaidArea()
     return raidArea
 end
 
+local function sameArea(a, b)
+    return a and b and a.map == b.map and a.yards == b.yards
+        and math.abs(a.x - b.x) < 0.05 and math.abs(a.y - b.y) < 0.05
+end
+
+-- A resend of the same waypoint keeps its id, so a box someone closed stays closed.
 local function takeArea(area, from)
+    if sameArea(area, raidArea) then
+        raidArea.from = from
+        return
+    end
     areaCount = areaCount + 1
     area.from, area.id = from, areaCount
     raidArea = area
 end
 
 -- Tells the raid about this player's waypoint, so everyone can see how far away they are.
-local function shareArea()
+function shareArea()
     Roster.Update()
     local a = db.area
     if not (a and a.x and IsInRaid() and Roster.CanLead(Roster.Me())) then
         return
     end
     takeArea({ map = a.map, x = a.x, y = a.y, yards = a.yards }, Roster.Me())
+    db.shared = true -- so a reload shares it again
+    for _, guid in ipairs(Roster.Guids()) do
+        seen[guid] = true
+    end
     Net.Send("AREA", true, "AREA", "-", areaText({ map = a.map, x = a.x, y = a.y, yards = a.yards or 0 }))
 end
 
@@ -734,6 +755,7 @@ function handlers.AREA(_, sender, text)
     if area then
         area.yards = area.yards > 0 and area.yards or nil
         takeArea(area, sender)
+        db.shared = nil -- someone else's is the one in use now
     end
 end
 
@@ -780,7 +802,8 @@ function Game.Receive(text)
             ns.Print("the raid is using a different version of HideNseek. Make sure you have the newest one.")
         end
         return
-    elseif not db.on and kind ~= "OPEN" and kind ~= "TEAM" and kind ~= "READY" and kind ~= "STOP" and kind ~= "AREA" then
+    elseif not db.on and kind ~= "OPEN" and kind ~= "TEAM" and kind ~= "READY" and kind ~= "STOP" and kind ~= "AREA"
+        and kind ~= "NEED" then
         return
     end
     if r and r.heard and r.id == roundId then
@@ -961,7 +984,7 @@ local function tick()
     lastTick = now()
     Roster.Update()
     if not IsInRaid() then
-        raidArea = nil
+        raidArea, db.shared, seen = nil, nil, {}
         outSince = outSince or now()
         if r and not r.result and now() - outSince >= GONE_AFTER then
             ns.Print("you left the raid, so you're out of the round.")
@@ -979,15 +1002,34 @@ local function tick()
     end
 end
 
+-- The player who dropped the waypoint shares it again with anyone who joins, and after their own reload.
+local function keepAreaShared()
+    if not (db.shared and IsInRaid() and Roster.Complete()) or playing() or GetTime() - lastArea <= 1 then
+        return
+    end
+    local again = not raidArea and GetTime() - loadedAt > 3 -- back from a reload, and nobody else has one
+    if raidArea and raidArea.from == Roster.Me() then
+        for _, guid in ipairs(Roster.Guids()) do
+            again = again or not seen[guid]
+        end
+    end
+    if again then
+        lastArea = GetTime()
+        shareArea()
+    end
+end
+
 -- Twice a second. The ignore list is checked last, so a round that just ended adds nobody.
 function Game.Tick()
     tick()
+    keepAreaShared()
     ns.Silence.Sync(silenced())
 end
 
 -- At login and after every reload.
 function Game.Load(saved)
     db = saved
+    loadedAt = GetTime()
     local round = db.round
     db.round = nil
     if db.on and round and round.start and not round.result

@@ -1390,7 +1390,8 @@ def test_the_lobby_says_when_the_waypoint_is_far_away():
 
 
 def box(client):
-    return client.g.HideNseekWaypointDistance.text if client.g.HideNseekWaypointBox.shown else None
+    frame = client.g.HideNseekWaypointBox
+    return client.g.HideNseekWaypointDistance.text if frame and frame.shown else None
 
 
 def test_dropping_a_waypoint_shows_everyone_their_distance():
@@ -1476,4 +1477,70 @@ def test_ready_outside_the_boundary():
     raid.sync()
     raid.run(3)
     assert raid.lead.phase == "hiding" and not raid[3].g.HideNseekAlert.shown
+
+
+def test_hiding_the_interface_does_not_close_the_box():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.run(1)
+    b = raid[1].g.HideNseekWaypointBox
+    b.scripts.OnHide(b)  # Alt-Z: the box's parent hides, the box itself stays shown
+    raid.run(1)
+    assert box(raid[1]) == "Waypoint: 100 / 200 yds"
+
+
+def test_a_resend_does_not_reopen_a_closed_box():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.run(1)
+    b = raid[1].g.HideNseekWaypointBox
+    b.Hide(b)
+    raid.log_in(2, raid.log_out(2))  # asks for the waypoint, so it's sent again
+    raid.run(3)
+    assert box(raid[2]) == "Waypoint: 200 / 200 yds" and box(raid[1]) is None
+
+
+def test_someone_joining_later_gets_the_waypoint():
+    raid = Raid(count=5, start=False)
+    joiner, member = raid.clients.pop(raid.ids[4]), raid.members.pop(4)
+    joiner.stub.out = joiner.lua.table()  # logged in long ago: nothing left to say
+    raid.sync()
+    play_area(raid)
+    raid.run(1)
+    raid.members.append(member)
+    raid.clients[raid.ids[4]] = joiner
+    raid.sync()
+    raid.run(3)
+    assert box(raid[4]) == "Waypoint: |cffff4d4d400 / 200 yds|r"
+
+
+def test_an_addon_off_reload_gets_the_waypoint_back():
+    raid = Raid(start=False, off=[2])
+    play_area(raid)
+    raid.run(1)
+    raid.log_in(2, raid.log_out(2))
+    raid.run(3)
+    assert box(raid[2]) == "Waypoint: 200 / 200 yds"
+
+
+def test_the_dropper_reloading_shares_it_again():
+    raid = Raid(start=False)
+    play_area(raid)
+    raid.run(1)
+    raid.log_in(0, raid.log_out(0))
+    raid.run(5)
+    assert box(raid.lead) == "Waypoint: 0 / 200 yds"
+    raid.log_in(1, raid.log_out(1))
+    raid.run(3)
+    assert box(raid[1]) == "Waypoint: 100 / 200 yds"
+
+
+def test_opening_shares_the_waypoint_it_uses():
+    raid = Raid(start=False)
+    raid.lead.g.HideNseekCharDB.area = raid.lead.lua.table_from(dict(x=0.0, y=0.0, map=0, yards=200))
+    raid.run(1)
+    assert box(raid[1]) is None  # saved from another day: nobody has seen it yet
+    raid.open()
+    raid.run(1)
+    assert box(raid[1]) == "Waypoint: 100 / 200 yds"
 
