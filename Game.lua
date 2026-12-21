@@ -590,9 +590,20 @@ function handlers.STOP(roundId, sender)
     end
 end
 
-function handlers.NEED()
-    if r and not r.result and GetTime() - lastTeam > 3 then
+function handlers.NEED(roundId)
+    if not r or GetTime() - lastTeam <= 3 then
+        return
+    elseif not r.result then
         if playing() and speaking() or Game.Phase() == "ready" and Game.Starter() then
+            lastTeam = GetTime()
+            sendTeam(false)
+        end
+    elseif r.id == roundId then
+        -- Back after a crash, to a round that ended without them: tell them, so nothing stays hidden or ignored.
+        if r.result == "stopped" and Roster.CanLead(Roster.Me()) then
+            lastTeam = GetTime()
+            Net.Send("STOP", true, "STOP", r.id)
+        elseif r.result ~= "stopped" and speaking() then
             lastTeam = GetTime()
             sendTeam(false)
         end
@@ -773,8 +784,21 @@ local function tickPlaying()
     end
 end
 
--- Twice a second.
-function Game.Tick()
+-- Disqualified players to ignore: only while this player is in a round that's being played.
+local function silenced()
+    local names = {}
+    if db.on and r and playing() and r.players[Roster.Me()] then
+        for _, guid in ipairs(Round.Guids(r, "D")) do
+            local name = guid ~= Roster.Me() and Roster.IgnoreName(guid)
+            if name then
+                names[name] = true
+            end
+        end
+    end
+    return names
+end
+
+local function tick()
     if r and r.heard and lastTick and now() - lastTick > 5 then
         hearEveryone() -- a loading screen: we were away, not them
     end
@@ -796,6 +820,12 @@ function Game.Tick()
     elseif playing() and db.on then
         tickPlaying()
     end
+end
+
+-- Twice a second. The ignore list is checked last, so a round that just ended adds nobody.
+function Game.Tick()
+    tick()
+    ns.Silence.Sync(silenced())
 end
 
 -- At login and after every reload.

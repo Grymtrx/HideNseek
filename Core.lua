@@ -39,6 +39,7 @@ function on.ADDON_LOADED(name)
     ns.Hide.Load(HideNseekCharDB)
     ns.Sound.Load(HideNseekCharDB)
     ns.Game.Load(HideNseekCharDB)
+    ns.Silence.Load(HideNseekCharDB)
     C_ChatInfo.RegisterAddonMessagePrefix(ns.Net.PREFIX)
     loaded = true
 end

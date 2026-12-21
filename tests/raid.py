@@ -21,7 +21,7 @@ def as_list(table):
 
 
 class Client:
-    def __init__(self, raid, guid, saved=None, cvars=None, on=True, protocol=None):
+    def __init__(self, raid, guid, saved=None, cvars=None, on=True, protocol=None, ignored=None):
         self.raid, self.guid = raid, guid
         self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute((HERE / "wow_stub.lua").read_text(encoding="utf-8"))
@@ -30,6 +30,8 @@ class Client:
         self.stub.now, self.stub.server = raid.now, raid.server
         for name, value in (cvars or {}).items():
             self.stub.cvars[name] = value
+        for name, value in (ignored or {}).items():
+            self.stub.ignored[name] = value
         if saved is not None:
             self.g.HideNseekCharDB = self.copy(saved)
         self.sync()
@@ -225,7 +227,8 @@ class Raid:
     def log_in(self, i, client, keep=True):
         self.members[i]["online"] = True
         saved = client.g.HideNseekCharDB if keep else client.lua.eval("{ on = true }")
-        self.clients[self.ids[i]] = Client(self, self.ids[i], saved=saved, cvars=dict(client.stub.cvars.items()))
+        self.clients[self.ids[i]] = Client(self, self.ids[i], saved=saved, cvars=dict(client.stub.cvars.items()),
+                                           ignored=dict(client.stub.ignored.items()))
         self.sync()
 
     def agreed(self):

@@ -9,6 +9,7 @@ Config.lua
 Round.lua
 Net.lua
 Roster.lua
+Silence.lua
 Settings.lua
 Hide.lua
 Sound.lua

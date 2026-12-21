@@ -9,6 +9,7 @@ STUB = {
     },
     sounds = {}, tracks = {},
     combat = false, buffs = {}, flags = {}, protectedTouched = {},
+    ignored = {}, ignoreCalls = 0, -- the ignore list is kept by the server
 }
 
 local function noop() end
@@ -103,6 +104,10 @@ function UnitName(unit)
     local player = member(unit)
     if player then return player.first, player.surname end
 end
+function GetUnitName(unit)
+    local player = member(unit)
+    if player then return player.first .. "-" .. player.surname end
+end
 function UnitIsConnected(unit) return member(unit).online end
 function UnitIsVisible(unit) return member(unit).visible ~= false end
 function UnitIsGroupLeader(unit) return member(unit).leader or false end
@@ -155,6 +160,15 @@ SlashCmdList = {}
 C_CVar = {
     GetCVar = function(name) return STUB.cvars[name] end,
     SetCVar = function(name, value) if not STUB.cvarsLocked then STUB.cvars[name] = value end end,
+}
+C_FriendList = {
+    AddIgnore = function(name)
+        STUB.ignoreCalls = STUB.ignoreCalls + 1
+        if not STUB.ignoreFull then STUB.ignored[name] = true end
+        return not STUB.ignoreFull
+    end,
+    DelIgnore = function(name) STUB.ignored[name] = nil end,
+    IsIgnored = function(name) return STUB.ignored[name] == true end,
 }
 C_Spell = { GetSpellName = function(id) return "Spell " .. id end }
 C_UnitAuras = { GetAuraDataByIndex = function(_, i) return STUB.buffs[i] end }

@@ -504,6 +504,115 @@ def test_a_dq_leader_stops_speaking():
     assert {c.ns.Game.Speaker() for c in raid.all()} == {raid.ids[1]}
 
 
+# ---------------------------------------------------------------- ignoring the disqualified
+
+
+def ignoring(raid, name="P3-Og"):
+    return [i for i in range(len(raid.ids)) if raid.ids[i] in raid.clients and raid[i].stub.ignored[name]]
+
+
+def dq_p3(raid):
+    raid[3].stub.flags.mounted = True
+    raid.run(6)
+    raid[3].stub.flags.mounted = False
+    assert raid[3].role == "D"
+
+
+def test_a_dq_is_ignored_until_the_round_ends():
+    raid = Raid(count=5, seekers=2)
+    dq_p3(raid)
+    assert ignoring(raid) == [0, 1, 2, 4]
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert ignoring(raid) == []
+
+
+def test_someone_already_ignored_stays_ignored():
+    raid = Raid(count=5, seekers=2)
+    raid[2].stub.ignored["P3-Og"] = True
+    dq_p3(raid)
+    raid.run(HIDE + SEEK + SETTLE)
+    assert raid.lead.result() == "hiders" and ignoring(raid) == [2]
+
+
+def test_sitting_out_ignores_too():
+    raid = Raid(count=5, seekers=2, start=False)
+    for _ in range(2):
+        raid.lead.ns.Game.Cycle(raid.ids[4])  # sitting out
+    raid.open(2)
+    raid.ready()
+    raid.run(3)
+    dq_p3(raid)
+    assert 4 in ignoring(raid)
+
+
+def test_a_reload_mid_round_keeps_it_quietly():
+    raid = Raid(count=5, seekers=2)
+    dq_p3(raid)
+    raid.log_in(2, raid.log_out(2))
+    raid.run(3)
+    assert 2 in ignoring(raid) and len(raid.about("disqualified")) == 1
+
+
+def test_a_crash_cleans_up_at_the_next_login():
+    raid = Raid(count=5, seekers=2)
+    dq_p3(raid)
+    away = raid.log_out(2, crash=True)
+    raid.lead.slash("stop")
+    raid.run(1)
+    raid.log_in(2, away)
+    raid.run(2)
+    assert 2 not in ignoring(raid)
+
+
+def test_coming_back_to_a_round_won_while_away():
+    raid = Raid(count=5, seekers=2)
+    dq_p3(raid)
+    away = raid.log_out(4, crash=True)
+    raid.seek()
+    raid.catch(0, 2)
+    raid.run(4)
+    raid.members[4]["online"] = True  # the game says they're back before the addon loads
+    raid.sync()
+    raid.run(1)
+    raid.catch(1, 4)
+    raid.run(6)
+    assert raid.lead.result() == "seekers"
+    raid.log_in(4, away)
+    raid.run(3)
+    assert 4 not in ignoring(raid) and raid[4].result() == "seekers" and not raid[4].hidden()
+
+
+def test_undo_and_turning_off_take_it_back():
+    raid = Raid(count=5, seekers=2)
+    dq_p3(raid)
+    raid[2].slash("off")
+    raid.run(1)
+    assert 2 not in ignoring(raid)
+    raid.lead.slash("undo p3")
+    raid.run(2)
+    assert ignoring(raid) == []
+
+
+def test_a_stalemate_ignores_nobody():
+    raid = Raid()
+    raid.seek()
+    raid.lead.ns.Game.Break("mounted")
+    raid.run(2)
+    assert all(c.stub.ignoreCalls == 0 for c in raid.all())
+
+
+def test_a_full_ignore_list_is_skipped():
+    raid = Raid(count=5, seekers=2)
+    raid[2].stub.ignoreFull = True
+    dq_p3(raid)
+    assert raid[2].stub.ignoreCalls >= 1 and 2 not in ignoring(raid)
+    raid.lead.slash("stop")
+    raid.run(1)
+    saved = raid[2].g.HideNseekCharDB.ignored
+    assert saved is None or not list(saved.keys())
+
+
 # ---------------------------------------------------------------- ending
 
 
