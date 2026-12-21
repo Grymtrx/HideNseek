@@ -1115,9 +1115,56 @@ def test_music_slider():
     raid = Raid()
     raid.run(1)
     slider = raid[1].g.HideNseekMusic
+    assert slider.mouse  # or clicks fall through to the window
     slider.scripts.OnValueChanged(slider, 0.5, True)
     assert sliders(raid[1])[2:] == ("0.50", "0.30")
     raid.lead.slash("stop")
     raid.run(1)
     assert sliders(raid[1]) == OWN_SOUND
     assert raid[1].g.HideNseekCharDB.musicLevel == 0.5
+
+
+# ---------------------------------------------------------------- after the review
+
+
+def test_warnings_show_over_the_black_screen():
+    raid = Raid(count=5, seekers=2)
+    raid[1].stub.flags.mounted = True
+    raid.run(2)
+    alert, black = raid[1].g.HideNseekAlert, raid[1].g.HideNseekBlackout
+    assert alert.shown and black.shown
+    assert alert.strata == "TOOLTIP" and alert.level > black.level
+
+
+def test_warnings_show_with_the_scoreboard_closed():
+    raid = Raid()
+    raid.seek()
+    raid[1].g.HideNseekScore.Hide(raid[1].g.HideNseekScore)
+    raid.run(1)
+    raid[1].stub.flags.mounted = True
+    raid.run(2)
+    assert not raid[1].g.HideNseekScore.shown and raid[1].g.HideNseekAlert.shown
+
+
+def test_a_dq_leader_cannot_stop_or_undo():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid.lead.ns.Game.Break("mounted")
+    raid.run(2)
+    raid.lead.slash("stop")
+    raid.lead.slash("undo p0")
+    raid.run(2)
+    assert {c.phase for c in raid.all()} == {"seeking"} and raid.lead.role == "D"
+    assert "disqualified" in raid.lead.printed()
+    raid.lead.ns.Net.Send("STOP", True, "STOP", raid.lead.round.id)  # an edited addon, or an old message
+    raid.run(2)
+    assert raid[2].phase == "seeking"
+
+
+def test_a_seeker_dq_while_hiding_stays_in_the_dark():
+    raid = Raid(count=5, seekers=2)
+    raid[1].target(raid.ids[2], "tar")
+    raid.run(7)
+    assert raid[1].role == "D"
+    raid.run(3)
+    assert raid[1].g.HideNseekBlackout.shown

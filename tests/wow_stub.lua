@@ -15,7 +15,8 @@ STUB = {
     },
     sounds = {}, tracks = {},
     combat = false, buffs = {}, flags = {}, protectedTouched = {},
-    ignored = {}, ignoreCalls = 0, -- the ignore list is kept by the server
+    ignored = {}, ignoreCalls = 0, -- the ignore list is kept by the server, so changes land a moment later
+    ignoreLater = {},
 }
 
 local function noop() end
@@ -40,6 +41,9 @@ function methods:Hide()
     self.shown = false
     if was and self.scripts.OnHide then self.scripts.OnHide(self) end
 end
+function methods:SetFrameStrata(strata) self.strata = strata end
+function methods:SetFrameLevel(level) self.level = level end
+function methods:EnableMouse(on) self.mouse = on end
 function methods:SetValue(value) self.value = value end
 function methods:GetValue() return self.value end
 function methods:SetShown(shown) if shown then self:Show() else self:Hide() end end
@@ -74,6 +78,11 @@ function STUB.fire(event, ...)
 end
 
 function STUB.tick(elapsed)
+    local later = STUB.ignoreLater
+    STUB.ignoreLater = {}
+    for _, change in ipairs(later) do
+        STUB.ignored[change[1]] = change[2]
+    end
     for _, frame in ipairs(STUB.frames) do
         if frame.scripts.OnUpdate and frame.shown then
             frame.scripts.OnUpdate(frame, elapsed)
@@ -173,10 +182,9 @@ C_CVar = {
 C_FriendList = {
     AddIgnore = function(name)
         STUB.ignoreCalls = STUB.ignoreCalls + 1
-        if not STUB.ignoreFull then STUB.ignored[name] = true end
-        return not STUB.ignoreFull
+        if not STUB.ignoreFull then table.insert(STUB.ignoreLater, { name, true }) end
     end,
-    DelIgnore = function(name) STUB.ignored[name] = nil end,
+    DelIgnore = function(name) table.insert(STUB.ignoreLater, { name, nil }) end,
     IsIgnored = function(name) return STUB.ignored[name] == true end,
 }
 C_Spell = { GetSpellName = function(id) return "Spell " .. id end }

@@ -191,6 +191,11 @@ local function changeMe(role, reason, by)
     change(Roster.Me(), role, mine.rev + 1, reason, by, true)
 end
 
+-- A disqualified player can't stop or undo. Their messages may not even reach everyone (ignoring can block them).
+local function disqualified(guid)
+    return r ~= nil and Round.Is(r, guid, "D")
+end
+
 -- Out of the round, for whatever reason. Nothing stays hidden.
 local function drop()
     r, db.round, ready, lastPhase, parts = nil, nil, false, nil, nil
@@ -359,6 +364,8 @@ end
 function Game.Stop()
     if not r or r.result then
         return "no round is running"
+    elseif Game.MyRole() == "D" then
+        return "you're disqualified this round"
     elseif not Roster.CanLead(Roster.Me()) and not Game.Starter() then
         return "only the raid leader and assistants can stop a round"
     end
@@ -378,6 +385,8 @@ function Game.Undo(text)
         return "no round is running"
     elseif not Roster.CanLead(Roster.Me()) then
         return "only the raid leader and assistants can undo"
+    elseif Game.MyRole() == "D" then
+        return "you're disqualified this round"
     elseif text == "" then
         return "type /hns undo and a name"
     end
@@ -572,7 +581,7 @@ function handlers.FORCE(roundId, sender, guid, role, rev, reason, by)
     end
     local allowed
     if reason == "undo" then
-        allowed = Roster.CanLead(by)
+        allowed = Roster.CanLead(by) and not disqualified(by)
     else
         allowed = guid == Roster.Me() or not Roster.Online(guid) or quietFor(guid) >= BELIEVE_GONE
     end
@@ -582,7 +591,8 @@ function handlers.FORCE(roundId, sender, guid, role, rev, reason, by)
 end
 
 function handlers.STOP(roundId, sender)
-    if not (r and r.id == roundId) or r.result or not (Roster.CanLead(sender) or sender == r.starter) then
+    if not (r and r.id == roundId) or r.result or not (Roster.CanLead(sender) or sender == r.starter)
+        or disqualified(sender) then
         return
     end
     if playing() then
@@ -769,7 +779,8 @@ local function tickPlaying()
     if phase ~= lastPhase then
         enter(phase)
     end
-    if phase == "hiding" and Game.MyRole() == "S" and r.players[Roster.Me()].rev == 0 then
+    local role = Game.MyRole()
+    if phase == "hiding" and (role == "S" and r.players[Roster.Me()].rev == 0 or role == "D") then
         ns.Blackout.Show(Round.Left(r, now()), now() - r.start > 3)
     else
         ns.Blackout.Hide()

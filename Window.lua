@@ -200,6 +200,7 @@ local function buildHud()
     hud.music:SetMinMaxValues(0, 1)
     hud.music:SetValueStep(0.05)
     hud.music:SetObeyStepOnDrag(true)
+    hud.music:EnableMouse(true)
     ns.Box(hud.music, { 0.16, 0.08, 0.08 }, 1, { 0.36, 0.06, 0.06 })
     local thumb = hud.music:CreateTexture(nil, "OVERLAY")
     thumb:SetSize(8, 14)
@@ -223,14 +224,30 @@ local function buildHud()
         report(Game.Open())
         Window.Open()
     end, true)
+end
 
-    alert = CreateFrame("Frame", "HideNseekAlert", UIParent)
+-- The big warning. Over everything, the black screen included, and kept when the interface is hidden (Alt-Z) or
+-- the scoreboard is closed: missing it means being disqualified.
+local function buildAlert()
+    alert = CreateFrame("Frame", "HideNseekAlert")
     alert:SetSize(700, 90)
     alert:SetPoint("CENTER", 0, 160)
-    alert:SetFrameStrata("FULLSCREEN_DIALOG")
+    alert:SetFrameStrata("TOOLTIP")
+    alert:SetFrameLevel(9100) -- the black screen is 9000
     alert.text = alert:CreateFontString("HideNseekAlertText", "OVERLAY", "GameFontNormalHuge")
     alert.text:SetAllPoints()
     ns.Haunt(alert.text, 36)
+end
+
+local function refreshAlert()
+    if not alert then
+        buildAlert()
+    end
+    local rule, left = ns.Watch.Warning()
+    alert:SetShown(rule ~= nil)
+    if rule then
+        alert.text:SetText(WARNINGS[rule] .. "\n" .. left)
+    end
 end
 
 local function clock(seconds)
@@ -268,6 +285,7 @@ local function roleText(round, phase)
 end
 
 local function refreshHud()
+    refreshAlert()
     local round, phase = Game.Round(), Game.Phase()
     local show = round and phase ~= "ready" and round.start and hudClosed ~= round.id and Game.On()
     if not show then
@@ -275,9 +293,6 @@ local function refreshHud()
             local closed = hudClosed
             hud:Hide()
             hudClosed = closed
-        end
-        if alert then
-            alert:Hide()
         end
         return
     end
@@ -310,12 +325,6 @@ local function refreshHud()
         y = y + 32
     end
     hud:SetHeight(y + 4)
-
-    local rule, left = ns.Watch.Warning()
-    alert:SetShown(rule ~= nil)
-    if rule then
-        alert.text:SetText(WARNINGS[rule] .. "\n" .. left)
-    end
 end
 
 ---------------------------------------------------------------- what the rest uses
