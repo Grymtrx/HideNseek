@@ -61,8 +61,13 @@ end
 
 ---------------------------------------------------------------- music
 
+-- How loud this player wants the music during a round, 0 to 1. The scoreboard has a slider for it.
+function Sound.Level()
+    return db.musicLevel or C.VOLUME
+end
+
 local function setVolume(share)
-    sliders:Set("Sound_MusicVolume", ("%.2f"):format(C.VOLUME * share))
+    sliders:Set("Sound_MusicVolume", ("%.2f"):format(Sound.Level() * share))
 end
 
 local function startTrack(track)
@@ -181,6 +186,13 @@ function Sound.Tick()
     if doneAt and GetTime() >= doneAt then
         handle = nil
         Sound.Quiet()
+    end
+end
+
+function Sound.SetLevel(level)
+    db.musicLevel = math.max(0, math.min(1, level))
+    if running and not fade then -- a fade is already moving the volume, from this level
+        setVolume(1)
     end
 end
 

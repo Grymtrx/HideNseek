@@ -1087,3 +1087,37 @@ def test_the_windows():
     assert raid[1].g.HideNseekScore.shown and raid[1].g.HideNseekLobby.shown
     raid.run(SEEK + SETTLE)
     assert raid[2].g.HideNseekRole.text == "Winners: P1 Og, P2 Og, P3 Og"
+
+
+def test_the_scoreboard_lists_dqs_and_stalemates():
+    raid = Raid(count=5, seekers=2)
+    raid.seek()
+    raid[3].ns.Game.Break("stealth")
+    raid.run(2)
+    assert raid[2].g.HideNseekDQ.text == "DQ'd: P3 Og" and raid[2].g.HideNseekDQ.shown
+    assert raid[3].g.HideNseekRole.text == "You're disqualified."
+    for i in (0, 1):
+        raid[i].ns.Game.Break("mounted")
+    raid.run(2)
+    assert raid[2].g.HideNseekRole.text == "Stalemate! Nobody wins."
+
+
+def test_new_round_button():
+    raid = Raid()
+    raid.run(HIDE + SEEK + SETTLE)
+    assert raid.lead.g.HideNseekNewRound.shown and not raid[1].g.HideNseekNewRound.shown
+    raid.lead.stub.click("HideNseekNewRound")
+    raid.run(2)
+    assert {c.phase for c in raid.all()} == {"ready"} and raid[1].g.HideNseekLobby.shown
+
+
+def test_music_slider():
+    raid = Raid()
+    raid.run(1)
+    slider = raid[1].g.HideNseekMusic
+    slider.scripts.OnValueChanged(slider, 0.5, True)
+    assert sliders(raid[1])[2:] == ("0.50", "0.30")
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert sliders(raid[1]) == OWN_SOUND
+    assert raid[1].g.HideNseekCharDB.musicLevel == 0.5

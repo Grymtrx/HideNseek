@@ -40,6 +40,8 @@ function methods:Hide()
     self.shown = false
     if was and self.scripts.OnHide then self.scripts.OnHide(self) end
 end
+function methods:SetValue(value) self.value = value end
+function methods:GetValue() return self.value end
 function methods:SetShown(shown) if shown then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown end
 function methods:CreateFontString(name) return CreateFrame("FontString", name) end

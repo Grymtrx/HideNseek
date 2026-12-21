@@ -180,6 +180,38 @@ local function buildHud()
     hud.role = hud:CreateFontString("HideNseekRole", "OVERLAY", "GameFontNormal")
     hud.role:SetPoint("TOP", 0, -66)
     hud.role:SetWidth(210)
+    hud.dq = hud:CreateFontString("HideNseekDQ", "OVERLAY", "GameFontNormalSmall")
+    hud.dq:SetWidth(210)
+
+    hud.music = CreateFrame("Slider", "HideNseekMusic", hud, "BackdropTemplate")
+    hud.music:SetOrientation("HORIZONTAL")
+    hud.music:SetSize(120, 10)
+    hud.music:SetMinMaxValues(0, 1)
+    hud.music:SetValueStep(0.05)
+    hud.music:SetObeyStepOnDrag(true)
+    ns.Box(hud.music, { 0.16, 0.08, 0.08 }, 1, { 0.36, 0.06, 0.06 })
+    local thumb = hud.music:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(8, 14)
+    thumb:SetColorTexture(1, 0.16, 0.16, 1)
+    hud.music:SetThumbTexture(thumb)
+    local label = hud.music:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("RIGHT", hud.music, "LEFT", -8, 0)
+    label:SetText("Music")
+    hud.musicValue = hud.music:CreateFontString("HideNseekMusicValue", "OVERLAY", "GameFontHighlightSmall")
+    hud.musicValue:SetPoint("LEFT", hud.music, "RIGHT", 8, 0)
+    hud.music:SetScript("OnValueChanged", function(_, value, userInput)
+        if userInput then
+            ns.Sound.SetLevel(value)
+        end
+        hud.musicValue:SetText(("%d%%"):format(math.floor(value * 100 + 0.5)))
+    end)
+    hud.music:SetValue(ns.Sound.Level())
+    hud.musicValue:SetText(("%d%%"):format(math.floor(ns.Sound.Level() * 100 + 0.5)))
+
+    hud.newRound = ns.Button(hud, "HideNseekNewRound", "New round", 120, 24, "BOTTOM", 0, 10, function()
+        report(Game.Open())
+        Window.Open()
+    end, true)
 
     alert = CreateFrame("Frame", "HideNseekAlert", UIParent)
     alert:SetSize(700, 90)
@@ -200,6 +232,8 @@ local function roleText(round, phase)
             return "The seekers win!"
         elseif round.result == "stopped" then
             return "The round was stopped."
+        elseif round.result == "stalemate" then
+            return "Stalemate! Nobody wins."
         end
         local names = {}
         for i, guid in ipairs(round.winners) do
@@ -210,6 +244,9 @@ local function roleText(round, phase)
         return "Time's up!"
     end
     local role = Game.MyRole()
+    if role == "D" then
+        return "You're disqualified."
+    end
     if role == "H" then
         return phase == "hiding" and "|cff40ff40Hide!|r No mounts or stealth." or "|cff40ff40You're hiding.|r"
     elseif role == "S" then
@@ -241,7 +278,27 @@ local function refreshHud()
     hud.clock:SetText(phase == "over" and "" or clock(Round.Left(round, Game.Now())))
     hud.score:SetText(("Hiders |cff40ff40%d|r    Seekers |cffff8040%d|r"):format(hiders, seekers))
     hud.role:SetText(roleText(round, phase))
-    hud:SetHeight(78 + math.max(16, math.ceil(hud.role:GetStringHeight() or 0)))
+    local y = 66 + math.max(16, math.ceil(hud.role:GetStringHeight() or 0)) + 6
+    local dqs = {}
+    for _, guid in ipairs(Round.Guids(round, "D")) do
+        dqs[#dqs + 1] = Roster.Name(guid)
+    end
+    hud.dq:SetShown(#dqs > 0)
+    if #dqs > 0 then
+        hud.dq:SetText("DQ'd: " .. table.concat(dqs, ", "))
+        hud.dq:ClearAllPoints()
+        hud.dq:SetPoint("TOP", 0, -y)
+        y = y + math.ceil(hud.dq:GetStringHeight() or 0) + 6
+    end
+    hud.music:ClearAllPoints()
+    hud.music:SetPoint("TOP", 0, -y - 2)
+    y = y + 22
+    local again = phase == "over" and IsInRaid() and Roster.CanLead(Roster.Me()) or false
+    hud.newRound:SetShown(again)
+    if again then
+        y = y + 32
+    end
+    hud:SetHeight(y + 4)
 
     local rule, left = ns.Watch.Warning()
     alert:SetShown(rule ~= nil)
