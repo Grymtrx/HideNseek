@@ -3,7 +3,7 @@
 -- Messages, after the kind, protocol, round ID and sender:
 --   OPEN                              a ready check has been opened
 --   TEAM   start;send;part;parts;list who is on which team. start is 0 until hiding begins
---   READY  state                      wait, ready, combat or off
+--   READY  state                      wait, ready, combat, target or off
 --   STATUS role;rev;reason;by         what I am, when it changes and every few seconds
 --   CLAIM  hider;rev;sent             I found this hider
 --   FORCE  player;role;rev;reason;by  a change for someone who can't make it: they're gone, or it's an undo
@@ -130,6 +130,8 @@ local function myState()
         return "off"
     elseif InCombatLockdown() then
         return "combat"
+    elseif ns.Ask(UnitExists, "target") or ns.Ask(UnitExists, "focus") then
+        return "target" -- nobody starts with a hider already picked out
     end
     return ready and "ready" or "wait"
 end
@@ -657,6 +659,8 @@ function Game.Problem(guid)
         return "old version"
     elseif state == "combat" then
         return "in combat"
+    elseif state == "target" then
+        return "has a target"
     elseif state ~= "ready" then
         return "waiting"
     elseif not Roster.Nearby(guid) then

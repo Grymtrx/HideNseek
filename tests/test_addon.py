@@ -60,6 +60,35 @@ def test_combat_blocks_the_start():
     assert raid.lead.phase == "hiding"
 
 
+@pytest.mark.parametrize("unit", ["target", "focus"])
+def test_a_target_blocks_the_start(unit):
+    raid = Raid(start=False)
+    raid[2].stub[unit] = raid.ids[1]
+    raid.open()
+    raid.ready()
+    raid.run(4)
+    assert raid.lead.phase == "ready" and raid.lead.ns.Game.Problem(raid.ids[2]) == "has a target"
+    raid[2].stub[unit] = None
+    raid.run(3)
+    assert raid.lead.phase == "hiding"
+
+
+def test_last_rounds_find_still_targeted_blocks_the_next():
+    raid = Raid()
+    raid.seek()
+    for hider in (1, 2, 3):
+        raid.catch(0, hider)
+        raid.run(5)
+    assert raid.lead.result() == "seekers"
+    raid.open()
+    raid.ready()
+    raid.run(4)
+    assert raid.lead.ns.Game.Problem(raid.ids[0]) == "has a target"
+    raid.lead.clear_target()
+    raid.run(3)
+    assert raid.lead.phase == "hiding"
+
+
 def test_far_away_only_warns_and_offline_sits_out():
     raid = Raid(start=False)
     raid.members[1]["visible"] = False
@@ -1003,6 +1032,7 @@ def test_a_new_round_during_the_fanfare():
     raid.seek()
     raid.catch(0, 1)
     raid.run(5)
+    raid.lead.clear_target()
     assert raid.lead.ns.Game.Open() is None
     raid.run(1)
     raid.ready()

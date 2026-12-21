@@ -108,6 +108,7 @@ function GetUnitName(unit)
     local player = member(unit)
     if player then return player.first .. "-" .. player.surname end
 end
+function UnitExists(unit) return STUB[unit] ~= nil end
 function UnitIsConnected(unit) return member(unit).online end
 function UnitIsVisible(unit) return member(unit).visible ~= false end
 function UnitIsGroupLeader(unit) return member(unit).leader or false end
