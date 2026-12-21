@@ -871,6 +871,19 @@ def test_hidden_for_the_round_then_back():
     assert not raid[1].g.HideNseekMapCover.shown
 
 
+MORE_HIDDEN = ["enablePings", "UnitNameFriendlyPetName", "UnitNameNPC", "UnitNameHostleNPC",
+               "nameplateShowFriendlyPets", "UnitNameNonCombatCreatureName"]
+
+
+def test_pings_pets_and_npc_names_are_hidden_then_back():
+    raid = Raid()
+    assert all(raid[1].stub.cvars[n] == "0" for n in MORE_HIDDEN)
+    assert raid[1].stub.cvars.UnitNameFriendlyMinionName is None  # not in this client: left alone
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert all(raid[1].stub.cvars[n] == "1" for n in MORE_HIDDEN)
+
+
 def test_logging_out_leaves_nothing_changed():
     raid = Raid()
     away = raid.log_out(1)  # they could untick the addon now, and it would never run again

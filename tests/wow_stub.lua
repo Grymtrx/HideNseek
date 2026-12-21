@@ -6,6 +6,12 @@ STUB = {
     cvars = {
         nameplateShowFriendlyPlayers = "1", UnitNameFriendlyPlayerName = "1", Sound_EnableAllSound = "1",
         Sound_EnableMusic = "0", Sound_EnableSFX = "1", Sound_MusicVolume = "0.20999999642372", Sound_SFXVolume = "0.9",
+        -- No UnitNameFriendlyMinionName: it stands for a setting this version of the game doesn't have.
+        enablePings = "1", UnitNameFriendlyPetName = "1", UnitNameFriendlyGuardianName = "1",
+        UnitNameFriendlyTotemName = "1", nameplateShowFriendlyPets = "1", nameplateShowFriendlyGuardians = "1",
+        nameplateShowFriendlyTotems = "1", nameplateShowFriendlyMinions = "1", UnitNameNPC = "1",
+        UnitNameHostleNPC = "1", UnitNameInteractiveNPC = "1", UnitNameFriendlySpecialNPCName = "1",
+        UnitNameNonCombatCreatureName = "1",
     },
     sounds = {}, tracks = {},
     combat = false, buffs = {}, flags = {}, protectedTouched = {},

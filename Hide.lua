@@ -5,7 +5,17 @@ local _, ns = ...
 local Hide = {}
 ns.Hide = Hide
 
-local NAMES = { "nameplateShowFriendlyPlayers", "nameplateShowFriends", "UnitNameFriendlyPlayerName" }
+local NAMES = {
+    "nameplateShowFriendlyPlayers", "nameplateShowFriends", "UnitNameFriendlyPlayerName",
+    "enablePings", -- a ping would point the way to a hider
+    -- Pets and minions give away where their owner is.
+    "UnitNameFriendlyPetName", "UnitNameFriendlyGuardianName", "UnitNameFriendlyTotemName",
+    "UnitNameFriendlyMinionName", "nameplateShowFriendlyPets", "nameplateShowFriendlyGuardians",
+    "nameplateShowFriendlyTotems", "nameplateShowFriendlyMinions",
+    -- NPC names, so hiders can blend in. "Hostle" is how the game spells it.
+    "UnitNameNPC", "UnitNameHostleNPC", "UnitNameInteractiveNPC", "UnitNameFriendlySpecialNPCName",
+    "UnitNameNonCombatCreatureName",
+}
 local settings = ns.Settings.New("saved", "changed", NAMES)
 local MAP_FRAMES = { "Minimap", "MinimapCluster" }
 -- Protected: addons can't touch these in combat, so the game is given a rule to hide them by.
