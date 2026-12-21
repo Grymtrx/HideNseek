@@ -6,9 +6,17 @@ STUB = {
     cvars = {
         nameplateShowFriendlyPlayers = "1", UnitNameFriendlyPlayerName = "1", Sound_EnableAllSound = "1",
         Sound_EnableMusic = "0", Sound_EnableSFX = "1", Sound_MusicVolume = "0.20999999642372", Sound_SFXVolume = "0.9",
+        -- No UnitNameFriendlyMinionName: it stands for a setting this version of the game doesn't have.
+        enablePings = "1", UnitNameFriendlyPetName = "1", UnitNameFriendlyGuardianName = "1",
+        UnitNameFriendlyTotemName = "1", nameplateShowFriendlyPets = "1", nameplateShowFriendlyGuardians = "1",
+        nameplateShowFriendlyTotems = "1", nameplateShowFriendlyMinions = "1", UnitNameNPC = "1",
+        UnitNameHostleNPC = "1", UnitNameInteractiveNPC = "1", UnitNameFriendlySpecialNPCName = "1",
+        UnitNameNonCombatCreatureName = "1",
     },
     sounds = {}, tracks = {},
     combat = false, buffs = {}, flags = {}, protectedTouched = {},
+    ignored = {}, ignoreCalls = 0, -- the ignore list is kept by the server, so changes land a moment later
+    ignoreLater = {},
 }
 
 local function noop() end
@@ -24,6 +32,7 @@ end
 function methods:RegisterEvent(event) self.events[event] = true end
 function methods:SetScript(kind, fn) self.scripts[kind] = fn end
 function methods:SetText(text) self.text = text end
+function methods:GetText() return self.text end
 function methods:GetStringHeight() return 14 end
 function methods:SetAlpha(alpha) self.alphaSet = alpha end
 function methods:Show() touch(self) self.shown = true end
@@ -33,6 +42,11 @@ function methods:Hide()
     self.shown = false
     if was and self.scripts.OnHide then self.scripts.OnHide(self) end
 end
+function methods:SetFrameStrata(strata) self.strata = strata end
+function methods:SetFrameLevel(level) self.level = level end
+function methods:EnableMouse(on) self.mouse = on end
+function methods:SetValue(value) self.value = value end
+function methods:GetValue() return self.value end
 function methods:SetShown(shown) if shown then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown end
 function methods:CreateFontString(name) return CreateFrame("FontString", name) end
@@ -65,6 +79,11 @@ function STUB.fire(event, ...)
 end
 
 function STUB.tick(elapsed)
+    local later = STUB.ignoreLater
+    STUB.ignoreLater = {}
+    for _, change in ipairs(later) do
+        STUB.ignored[change[1]] = change[2]
+    end
     for _, frame in ipairs(STUB.frames) do
         if frame.scripts.OnUpdate and frame.shown then
             frame.scripts.OnUpdate(frame, elapsed)
@@ -103,6 +122,11 @@ function UnitName(unit)
     local player = member(unit)
     if player then return player.first, player.surname end
 end
+function GetUnitName(unit)
+    local player = member(unit)
+    if player then return player.first .. "-" .. player.surname end
+end
+function UnitExists(unit) return STUB[unit] ~= nil end
 function UnitIsConnected(unit) return member(unit).online end
 function UnitIsVisible(unit) return member(unit).visible ~= false end
 function UnitIsGroupLeader(unit) return member(unit).leader or false end
@@ -120,6 +144,10 @@ function InCombatLockdown() return STUB.combat end
 function GetTime() return STUB.now end
 function GetServerTime() return math.floor(STUB.server) end
 function IsMounted() return STUB.flags.mounted or false end
+function GetUnitSpeed()
+    local s = STUB.speed or {}
+    return s.current or 0, s.run or 7, s.flight or 7, s.swim or 4.722
+end
 function IsStealthed() return STUB.flags.stealth or false end
 function UnitOnTaxi() return STUB.flags.taxi or false end
 function IsInInstance() return STUB.flags.instance or false, "none" end
@@ -151,6 +179,14 @@ SlashCmdList = {}
 C_CVar = {
     GetCVar = function(name) return STUB.cvars[name] end,
     SetCVar = function(name, value) if not STUB.cvarsLocked then STUB.cvars[name] = value end end,
+}
+C_FriendList = {
+    AddIgnore = function(name)
+        STUB.ignoreCalls = STUB.ignoreCalls + 1
+        if not STUB.ignoreFull then table.insert(STUB.ignoreLater, { name, true }) end
+    end,
+    DelIgnore = function(name) table.insert(STUB.ignoreLater, { name, nil }) end,
+    IsIgnored = function(name) return STUB.ignored[name] == true end,
 }
 C_Spell = { GetSpellName = function(id) return "Spell " .. id end }
 C_UnitAuras = { GetAuraDataByIndex = function(_, i) return STUB.buffs[i] end }

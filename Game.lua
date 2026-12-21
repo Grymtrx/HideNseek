@@ -2,14 +2,15 @@
 --
 -- Messages, after the kind, protocol, round ID and sender:
 --   OPEN                              a ready check has been opened
---   TEAM   start;send;part;parts;list who is on which team. start is 0 until hiding begins
---   READY  state                      wait, ready, combat or off
+--   TEAM   start;send;area;part;parts;list  who is on which team. start is 0 until hiding begins.
+--                                     area is map/x/y/yards for the play area, or -
+--   READY  state                      wait, ready, combat, target or off
 --   STATUS role;rev;reason;by         what I am, when it changes and every few seconds
 --   CLAIM  hider;rev;sent             I found this hider
 --   FORCE  player;role;rev;reason;by  a change for someone who can't make it: they're gone, or it's an undo
---   CAUGHT kind;hider                 I cheated (sent by the cheater's own addon)
 --   STOP                              the round is cancelled
 --   NEED                              I just got here. What's going on?
+--   AREA   map/x/y/yards              the waypoint a leader just dropped (round ID is -)
 
 local _, ns = ...
 local C, Round, Net, Roster, Announce = ns.Config, ns.Round, ns.Net, ns.Roster, ns.Announce
@@ -20,7 +21,7 @@ ns.Game = Game
 Game.setup = {} -- roles the leader picked for the next round. With no seekers in it, teams are random
 
 local GONE_AFTER = 5  -- out of the raid this long means they left, not that the game is still loading
-local PIECE = 180     -- characters of team list in one message
+local LIMIT = 245     -- characters in one addon message: room to spare under the game's 255
 local BELIEVE_GONE = 25 -- believe "they logged out" only if they've been quiet this long for us too
 
 local db
@@ -30,11 +31,16 @@ local nextBeat = 0
 local lastTick
 local gone = {}      -- players missing from the raid, and since when
 local outSince       -- when this player was last seen outside a raid
-local lastCaught, lastClaim = -100, {}
+local lastClaim = {}
 local lastNeed, lastTeam = -100, -100
 local teamSend, teamDirty, parts = 0, nil, nil
 local lastPhase
 local notMine        -- a round we joined the raid too late for
+local raidArea       -- the waypoint a leader last dropped, for everyone to walk to before a round
+local areaCount, lastArea = 0, -100
+local seen = {}      -- raid members who already know about this player's waypoint
+local loadedAt = 0
+local shareArea      -- defined with the play area, below
 
 local function now()
     return GetServerTime()
@@ -83,7 +89,7 @@ function Game.Speaker()
     for _, guid in ipairs(Round.Guids(r)) do
         local player = r.players[guid]
         local here = guid == Roster.Me() or (Roster.Online(guid) and quietFor(guid) < BELIEVE_GONE)
-        if here and not player.gone and player.role ~= "X" then
+        if here and not player.gone and player.role ~= "X" and player.role ~= "D" then
             local rank = Roster.IsLeader(guid) and 1 or Roster.CanLead(guid) and 2 or 3
             if not bestRank or rank < bestRank then
                 best, bestRank = guid, rank
@@ -99,6 +105,18 @@ end
 
 ---------------------------------------------------------------- sending
 
+local function areaText(a)
+    return a and ("%s/%.1f/%.1f/%d"):format(tostring(a.map), a.x, a.y, a.yards) or "-"
+end
+
+local function readArea(text)
+    local map, x, y, yards = (text or ""):match("^([^/]*)/([^/]*)/([^/]*)/([^/]*)$")
+    x, y, yards = tonumber(x), tonumber(y), tonumber(yards)
+    if x and y and yards then
+        return { map = tonumber(map) or (map ~= "nil" and map or nil), x = x, y = y, yards = yards }
+    end
+end
+
 local function sendTeam(urgent)
     local list = {}
     for _, guid in ipairs(Round.Guids(r)) do
@@ -107,9 +125,12 @@ local function sendTeam(urgent)
     end
     teamSend = teamSend + 1
     Net.Drop("TEAM")
-    local pieces = Net.Pieces(list, PIECE)
+    -- Everything but the list, with two digits each for the piece numbers, sets how much list fits.
+    local area = areaText(r.area)
+    local header = table.concat({ "TEAM", C.PROTOCOL, r.id, Roster.Me(), r.start or 0, teamSend, area, 99, 99, "" }, ";")
+    local pieces = Net.Pieces(list, LIMIT - #header)
     for i, piece in ipairs(pieces) do
-        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, i, #pieces, piece)
+        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, area, i, #pieces, piece)
     end
 end
 
@@ -131,6 +152,10 @@ local function myState()
         return "off"
     elseif InCombatLockdown() then
         return "combat"
+    elseif ns.Ask(UnitExists, "target") or ns.Ask(UnitExists, "focus") then
+        return "target" -- nobody starts with a hider already picked out
+    elseif r and r.area and (Game.Distance() or 0) > r.area.yards then
+        return "bounds"
     end
     return ready and "ready" or "wait"
 end
@@ -147,7 +172,8 @@ local function sendReady()
 end
 
 local function askWhatsGoingOn(roundId)
-    if db.on and (not roundId or roundId ~= notMine) and IsInRaid() and GetTime() - lastNeed > 10 then
+    -- Also with the addon off: they still need the waypoint.
+    if (not roundId or roundId ~= notMine) and IsInRaid() and GetTime() - lastNeed > 10 then
         lastNeed = GetTime()
         Net.Send("NEED", false, "NEED", r and r.id or "-")
     end
@@ -176,7 +202,7 @@ local function change(guid, role, rev, reason, by, own)
         ns.Watch.Reset()
         sendStatus(true)
     end
-    say(Announce.Change(Roster.Name(guid), reason, Roster.Name(by)))
+    say(Announce.Change(Roster.Name(guid), reason, Roster.Name(by), role))
     if reason == "found" then
         ns.Sound.Play("found")
     elseif Announce.IsCheat(reason) then
@@ -188,6 +214,11 @@ end
 local function changeMe(role, reason, by)
     local mine = r.players[Roster.Me()]
     change(Roster.Me(), role, mine.rev + 1, reason, by, true)
+end
+
+-- A disqualified player can't stop or undo. Their messages may not even reach everyone (ignoring can block them).
+local function disqualified(guid)
+    return r ~= nil and Round.Is(r, guid, "D")
 end
 
 -- Out of the round, for whatever reason. Nothing stays hidden.
@@ -223,7 +254,9 @@ local function finish(result)
         for _, guid in ipairs(r.winners) do
             names[#names + 1] = Roster.Name(guid)
         end
-        local heading = "Time's up! The winning " .. (#names == 1 and "hider:" or "hiders:")
+        local _, seekers = Round.Count(r)
+        local heading = (seekers == 0 and "No seekers left! The winning " or "Time's up! The winning ")
+            .. (#names == 1 and "hider:" or "hiders:")
         Announce.List(heading, names, speaking())
     else
         say("Hide and seek was stopped.")
@@ -263,7 +296,14 @@ function Game.Open()
     elseif hiders == 0 then
         return "somebody has to hide"
     end
+    local area = db.area
+    if area and area.x and area.yards then
+        fresh.area = { map = area.map, x = area.x, y = area.y, yards = area.yards }
+    end
     r = fresh
+    if r.area then
+        shareArea() -- everyone's box shows the waypoint this round will use
+    end
     r.ready, r.openedAt = {}, now()
     ready = false
     Net.Send("OPEN", true, "OPEN", r.id)
@@ -317,6 +357,7 @@ function Game.Shuffle()
     end
 end
 
+-- Returns nothing, or why it can't start yet.
 function Game.Ready()
     if Game.Phase() ~= "ready" then
         return
@@ -326,6 +367,28 @@ function Game.Ready()
         Game.SetOn(true)
     end
     sendReady()
+    local waiting = Game.WaitingOn()
+    if waiting == "bounds" then
+        return "get inside the boundary first. You'll be ready as soon as you are"
+    elseif waiting == "focus" then
+        return "clear your focus first (type /clearfocus). You'll be ready as soon as you do"
+    elseif waiting then
+        return "clear your target first (press Escape). You'll be ready as soon as you do"
+    end
+end
+
+-- Clicked Ready, but still has a "target" or a "focus" (Escape doesn't clear a focus), or is outside the
+-- boundary ("bounds"). Or nil.
+function Game.WaitingOn()
+    if Game.Phase() ~= "ready" or not ready then
+        return nil
+    end
+    local state = myState()
+    if state == "target" then
+        return ns.Ask(UnitExists, "target") and "target" or "focus"
+    elseif state == "bounds" then
+        return "bounds"
+    end
 end
 
 function Game.SetOn(on)
@@ -352,10 +415,103 @@ function Game.SetOn(on)
     end
 end
 
+---------------------------------------------------------------- the play area
+
+-- The waypoint and boundary this player would start a round with: { map, x, y, yards }, or nil.
+function Game.Area()
+    return db.area
+end
+
+-- The waypoint a leader last dropped in this raid: { map, x, y, yards, from, id }, or nil.
+function Game.RaidArea()
+    return raidArea
+end
+
+local function sameArea(a, b)
+    return a and b and a.map == b.map and a.yards == b.yards
+        and math.abs(a.x - b.x) < 0.05 and math.abs(a.y - b.y) < 0.05
+end
+
+-- A resend of the same waypoint keeps its id, so a box someone closed stays closed.
+local function takeArea(area, from)
+    if sameArea(area, raidArea) then
+        raidArea.from = from
+        return
+    end
+    areaCount = areaCount + 1
+    area.from, area.id = from, areaCount
+    raidArea = area
+end
+
+-- Tells the raid about this player's waypoint, so everyone can see how far away they are.
+function shareArea()
+    Roster.Update()
+    local a = db.area
+    if not (a and a.x and IsInRaid() and Roster.CanLead(Roster.Me())) then
+        return
+    end
+    takeArea({ map = a.map, x = a.x, y = a.y, yards = a.yards }, Roster.Me())
+    db.shared = true -- so a reload shares it again
+    for _, guid in ipairs(Roster.Guids()) do
+        seen[guid] = true
+    end
+    Net.Send("AREA", true, "AREA", "-", areaText({ map = a.map, x = a.x, y = a.y, yards = a.yards or 0 }))
+end
+
+-- Returns nothing, or why it can't.
+function Game.SetWaypoint()
+    local x, y, map = Roster.Position("player")
+    if not x then
+        return "your game won't say where you are, so a waypoint can't be dropped here"
+    end
+    db.area = db.area or {}
+    db.area.x, db.area.y, db.area.map = x, y, map
+    shareArea()
+end
+
+-- text: yards, or empty for no boundary. Returns nothing, or why it can't.
+function Game.SetBoundary(text)
+    text = strtrim(text or "")
+    if text == "" then
+        if db.area then
+            db.area.yards = nil
+        end
+        return shareArea()
+    end
+    local yards = tonumber(text)
+    if not yards or yards < C.MIN_BOUNDARY then
+        return ("the boundary has to be at least %d yards"):format(C.MIN_BOUNDARY)
+    end
+    db.area = db.area or {}
+    db.area.yards = math.floor(yards)
+    shareArea()
+end
+
+-- Yards from this round's waypoint: math.huge in another zone, nil if the round has none or the game won't say.
+function Game.Distance()
+    return Game.DistanceTo(r and r.area)
+end
+
+-- The same, from any waypoint.
+function Game.DistanceTo(area)
+    if not (area and area.x) then
+        return nil
+    end
+    local x, y, map = Roster.Position("player")
+    if not x then
+        return nil
+    elseif map ~= area.map then
+        return math.huge
+    end
+    return math.sqrt((x - area.x) ^ 2 + (y - area.y) ^ 2)
+end
+
 -- Returns nothing, or why it can't.
 function Game.Stop()
     if not r or r.result then
         return "no round is running"
+    elseif Game.MyRole() == "D" then
+        return "you're disqualified this round"
     elseif not Roster.CanLead(Roster.Me()) and not Game.Starter() then
         return "only the raid leader and assistants can stop a round"
     end
@@ -375,11 +531,17 @@ function Game.Undo(text)
         return "no round is running"
     elseif not Roster.CanLead(Roster.Me()) then
         return "only the raid leader and assistants can undo"
+    elseif Game.MyRole() == "D" then
+        return "you're disqualified this round"
     elseif text == "" then
         return "type /hns undo and a name"
     end
     local exact, partial = {}, {}
-    for _, guid in ipairs(Round.Guids(r, "S")) do
+    local changed = Round.Guids(r, "S")
+    for _, guid in ipairs(Round.Guids(r, "D")) do
+        changed[#changed + 1] = guid
+    end
+    for _, guid in ipairs(changed) do
         local name = Roster.Name(guid):lower()
         if r.players[guid].rev > 0 and name:sub(1, #text) == text then
             partial[#partial + 1] = guid
@@ -399,13 +561,15 @@ function Game.Undo(text)
         return "which one: " .. table.concat(names, ", ") .. "?"
     end
     local guid = found[1]
-    if change(guid, "H", r.players[guid].rev + 1, "undo", Roster.Me()) then
+    local player = r.players[guid]
+    local role = player.role == "D" and player.was or "H"
+    if change(guid, role, player.rev + 1, "undo", Roster.Me()) then
         r.heard[guid] = now() -- a fresh minute, if they were only offline
         sendForce(guid)
     end
 end
 
--- Watch.lua calls these three about this player.
+-- Watch.lua calls these about this player.
 function Game.Found(hider)
     local rev = r.players[hider].rev
     local last = lastClaim[hider]
@@ -418,18 +582,9 @@ function Game.Found(hider)
     end
 end
 
-function Game.Caught(kind, hider)
-    if GetTime() - lastCaught < C.CALLOUT_GAP then
-        return
-    end
-    lastCaught = GetTime()
-    Net.Send("CAUGHT", true, "CAUGHT", r.id, kind, hider)
-    say(Announce.Caught(Roster.Name(Roster.Me()), kind, Roster.Name(hider)))
-    ns.Sound.Play("cheat")
-end
-
+-- Dying makes a hider a seeker. Breaking a rule disqualifies.
 function Game.Break(reason)
-    changeMe("S", reason)
+    changeMe(reason == "died" and "S" or "D", reason)
 end
 
 ---------------------------------------------------------------- messages
@@ -482,7 +637,7 @@ local function collect(sender, send, part, total, list)
     return players
 end
 
-function handlers.TEAM(roundId, sender, start, send, part, total, list)
+function handlers.TEAM(roundId, sender, start, send, area, part, total, list)
     start, part, total = tonumber(start), tonumber(part), tonumber(total)
     if not (start and part and total and list) then
         return
@@ -510,6 +665,7 @@ function handlers.TEAM(roundId, sender, start, send, part, total, list)
         for guid, player in pairs(players) do
             Round.Merge(r, guid, player.role, player.rev)
         end
+        r.area = r.area or readArea(area)
         return
     elseif same and sender ~= r.starter then
         return
@@ -523,6 +679,7 @@ function handlers.TEAM(roundId, sender, start, send, part, total, list)
         r.ready = {}
     end
     r.players = players
+    r.area = readArea(area)
     if started then
         begin(start)
     end
@@ -572,7 +729,7 @@ function handlers.FORCE(roundId, sender, guid, role, rev, reason, by)
     end
     local allowed
     if reason == "undo" then
-        allowed = Roster.CanLead(by)
+        allowed = Roster.CanLead(by) and not disqualified(by)
     else
         allowed = guid == Roster.Me() or not Roster.Online(guid) or quietFor(guid) >= BELIEVE_GONE
     end
@@ -581,15 +738,9 @@ function handlers.FORCE(roundId, sender, guid, role, rev, reason, by)
     end
 end
 
-function handlers.CAUGHT(roundId, sender, kind, hider)
-    if r and r.id == roundId and playing() then
-        say(Announce.Caught(Roster.Name(sender), kind, Roster.Name(hider)))
-        ns.Sound.Play("cheat")
-    end
-end
-
 function handlers.STOP(roundId, sender)
-    if not (r and r.id == roundId) or r.result or not (Roster.CanLead(sender) or sender == r.starter) then
+    if not (r and r.id == roundId) or r.result or not (Roster.CanLead(sender) or sender == r.starter)
+        or disqualified(sender) then
         return
     end
     if playing() then
@@ -599,9 +750,33 @@ function handlers.STOP(roundId, sender)
     end
 end
 
-function handlers.NEED()
-    if r and not r.result and GetTime() - lastTeam > 3 then
+function handlers.AREA(_, sender, text)
+    local area = Roster.CanLead(sender) and readArea(text)
+    if area then
+        area.yards = area.yards > 0 and area.yards or nil
+        takeArea(area, sender)
+        db.shared = nil -- someone else's is the one in use now
+    end
+end
+
+function handlers.NEED(roundId)
+    if raidArea and raidArea.from == Roster.Me() and GetTime() - lastArea > 1 then
+        lastArea = GetTime()
+        shareArea() -- someone new, or back from a reload: they need the waypoint too
+    end
+    if not r or GetTime() - lastTeam <= 3 then
+        return
+    elseif not r.result then
         if playing() and speaking() or Game.Phase() == "ready" and Game.Starter() then
+            lastTeam = GetTime()
+            sendTeam(false)
+        end
+    elseif r.id == roundId then
+        -- Back after a crash, to a round that ended without them: tell them, so nothing stays hidden or ignored.
+        if r.result == "stopped" and Roster.CanLead(Roster.Me()) then
+            lastTeam = GetTime()
+            Net.Send("STOP", true, "STOP", r.id)
+        elseif r.result ~= "stopped" and speaking() then
             lastTeam = GetTime()
             sendTeam(false)
         end
@@ -627,7 +802,8 @@ function Game.Receive(text)
             ns.Print("the raid is using a different version of HideNseek. Make sure you have the newest one.")
         end
         return
-    elseif not db.on and kind ~= "OPEN" and kind ~= "TEAM" and kind ~= "READY" and kind ~= "STOP" then
+    elseif not db.on and kind ~= "OPEN" and kind ~= "TEAM" and kind ~= "READY" and kind ~= "STOP" and kind ~= "AREA"
+        and kind ~= "NEED" then
         return
     end
     if r and r.heard and r.id == roundId then
@@ -655,6 +831,10 @@ function Game.Problem(guid)
         return "old version"
     elseif state == "combat" then
         return "in combat"
+    elseif state == "target" then
+        return "has a target"
+    elseif state == "bounds" then
+        return "out of bounds"
     elseif state ~= "ready" then
         return "waiting"
     elseif not Roster.Nearby(guid) then
@@ -763,7 +943,8 @@ local function tickPlaying()
     if phase ~= lastPhase then
         enter(phase)
     end
-    if phase == "hiding" and Game.MyRole() == "S" and r.players[Roster.Me()].rev == 0 then
+    local role = Game.MyRole()
+    if phase == "hiding" and (role == "S" and r.players[Roster.Me()].rev == 0 or role == "D") then
         ns.Blackout.Show(Round.Left(r, now()), now() - r.start > 3)
     else
         ns.Blackout.Hide()
@@ -782,14 +963,28 @@ local function tickPlaying()
     end
 end
 
--- Twice a second.
-function Game.Tick()
+-- Disqualified players to ignore: only while this player is in a round that's being played.
+local function silenced()
+    local names = {}
+    if db.on and r and playing() and r.players[Roster.Me()] then
+        for _, guid in ipairs(Round.Guids(r, "D")) do
+            local name = guid ~= Roster.Me() and Roster.IgnoreName(guid)
+            if name then
+                names[name] = true
+            end
+        end
+    end
+    return names
+end
+
+local function tick()
     if r and r.heard and lastTick and now() - lastTick > 5 then
         hearEveryone() -- a loading screen: we were away, not them
     end
     lastTick = now()
     Roster.Update()
     if not IsInRaid() then
+        raidArea, db.shared, seen = nil, nil, {}
         outSince = outSince or now()
         if r and not r.result and now() - outSince >= GONE_AFTER then
             ns.Print("you left the raid, so you're out of the round.")
@@ -807,9 +1002,34 @@ function Game.Tick()
     end
 end
 
+-- The player who dropped the waypoint shares it again with anyone who joins, and after their own reload.
+local function keepAreaShared()
+    if not (db.shared and IsInRaid() and Roster.Complete()) or playing() or GetTime() - lastArea <= 1 then
+        return
+    end
+    local again = not raidArea and GetTime() - loadedAt > 3 -- back from a reload, and nobody else has one
+    if raidArea and raidArea.from == Roster.Me() then
+        for _, guid in ipairs(Roster.Guids()) do
+            again = again or not seen[guid]
+        end
+    end
+    if again then
+        lastArea = GetTime()
+        shareArea()
+    end
+end
+
+-- Twice a second. The ignore list is checked last, so a round that just ended adds nobody.
+function Game.Tick()
+    tick()
+    keepAreaShared()
+    ns.Silence.Sync(silenced())
+end
+
 -- At login and after every reload.
 function Game.Load(saved)
     db = saved
+    loadedAt = GetTime()
     local round = db.round
     db.round = nil
     if db.on and round and round.start and not round.result

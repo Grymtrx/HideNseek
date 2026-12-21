@@ -7,12 +7,13 @@ local Window = {}
 ns.Window = Window
 
 local WIDTH, ROW, TOP, BOTTOM = 460, 18, 66, 48
+local AREA_ROW = 32 -- the play area controls, above the buttons
 local PER_COLUMN, MAX_ROWS = 20, 40
 
 local ICON = "|TInterface\\RaidFrame\\ReadyCheck-%s:14|t "
 local READY, WAITING, NOT_READY = ICON:format("Ready"), ICON:format("Waiting"), ICON:format("NotReady")
 local BLANK = "     "
-local ROLE = { H = "", S = " |cffff8040(seeker)|r", X = " |cff808080(sitting out)|r" }
+local ROLE = { H = "", S = " |cffff4d4d(seeker)|r", X = " |cff808080(sitting out)|r" }
 
 local WARNINGS = {
     mounted = "GET OFF YOUR MOUNT",
@@ -20,9 +21,14 @@ local WARNINGS = {
     instance = "LEAVE THE INSTANCE",
     stealth = "LEAVE STEALTH",
     invisible = "CANCEL YOUR INVISIBILITY",
+    speed = "SLOW DOWN",
+    target = "CLEAR YOUR TARGET",
+    focus = "CLEAR YOUR FOCUS",
+    follow = "STOP FOLLOWING",
+    bounds = "OUT OF BOUNDS",
 }
 
-local lobby, hud, alert
+local lobby, hud, alert, waypointBox
 local hudClosed
 
 local function report(problem)
@@ -33,6 +39,22 @@ end
 Window.Report = report
 
 ---------------------------------------------------------------- the lobby
+
+-- Saves what's typed in the boundary box, if it changed. Returns nothing, or why it can't. A refusal puts the
+-- box back, so it isn't refused twice.
+local function applyBoundary()
+    local area = Game.Area()
+    local saved = area and area.yards and tostring(area.yards) or ""
+    local text = strtrim(lobby.boundary:GetText() or "")
+    if text == saved then
+        return
+    end
+    local problem = Game.SetBoundary(text)
+    if problem then
+        lobby.boundary:SetText(saved)
+    end
+    return problem
+end
 
 local function buildLobby()
     lobby = ns.Panel("HideNseekLobby", WIDTH, 200, "HideNseek")
@@ -70,11 +92,52 @@ local function buildLobby()
         report(Game.Shuffle())
         Window.Refresh()
     end)
+    -- The play area: a waypoint where you stand, and a boundary around it.
+    lobby.waypoint = ns.Button(lobby, "HideNseekWaypoint", "Drop waypoint", 110, 22, "BOTTOMLEFT", 12, 46, function()
+        report(Game.SetWaypoint())
+        Window.Refresh()
+    end)
+    lobby.boundaryLabel = lobby:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lobby.boundaryLabel:SetPoint("BOTTOMLEFT", 132, 51)
+    lobby.boundaryLabel:SetText("Boundary")
+    lobby.boundary = CreateFrame("EditBox", "HideNseekBoundary", lobby, "BackdropTemplate")
+    lobby.boundary:SetSize(46, 20)
+    lobby.boundary:SetPoint("BOTTOMLEFT", 186, 47)
+    lobby.boundary:SetAutoFocus(false)
+    lobby.boundary:SetNumeric(true)
+    lobby.boundary:SetMaxLetters(4)
+    lobby.boundary:SetFontObject("GameFontHighlightSmall")
+    lobby.boundary:SetTextInsets(5, 5, 0, 0)
+    ns.Box(lobby.boundary, { 0.13, 0.10, 0.10 }, 1, { 0.30, 0.12, 0.12 })
+    lobby.boundary:SetScript("OnEnterPressed", function(self)
+        report(applyBoundary())
+        self:ClearFocus()
+        Window.Refresh()
+    end)
+    lobby.boundary:SetScript("OnEditFocusLost", function()
+        report(applyBoundary())
+        Window.Refresh()
+    end)
+    lobby.boundary:SetScript("OnHide", function(self)
+        self:ClearFocus()
+    end)
+    lobby.boundary:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+    end)
+    lobby.yards = lobby:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lobby.yards:SetPoint("BOTTOMLEFT", 238, 51)
+    lobby.yards:SetText("yds")
+    lobby.area = lobby:CreateFontString("HideNseekArea", "OVERLAY", "GameFontHighlightSmall")
+    lobby.area:SetPoint("BOTTOMLEFT", 266, 51)
+    lobby.area:SetWidth(WIDTH - 278)
+    lobby.area:SetJustifyH("LEFT")
+
     lobby.main = ns.Button(lobby, "HideNseekMain", "", 150, 28, "BOTTOMRIGHT", -12, 10, function()
         if Game.Phase() == "ready" then
-            Game.Ready()
+            report(Game.Ready())
         else
-            report(Game.Open())
+            local problem = applyBoundary() -- typed, but Enter never pressed
+            report(problem or Game.Open())
         end
         Window.Refresh()
     end, true)
@@ -145,17 +208,41 @@ local function refreshLobby()
                 count = count + (round.ready[guid] == "ready" and 1 or 0)
             end
         end
-        title = "   |cffffd100Ready " .. count .. "/" .. total .. "|r"
+        title = "   |cffff3b3bReady " .. count .. "/" .. total .. "|r"
     end
     lobby.info:SetText(info(phase, leads) .. title)
-    lobby:SetHeight(TOP + math.min(PER_COLUMN, #guids) * ROW + BOTTOM + 8)
+    lobby:SetHeight(TOP + math.min(PER_COLUMN, #guids) * ROW + BOTTOM + 8 + (picking and AREA_ROW or 0))
+    for _, part in ipairs({ lobby.waypoint, lobby.boundaryLabel, lobby.boundary, lobby.yards, lobby.area }) do
+        part:SetShown(picking or false)
+    end
+    local area = Game.Area()
+    if not (area and area.x) then
+        lobby.area:SetText("No waypoint.")
+    else
+        local boundary = area.yards and ("Boundary %d yds."):format(area.yards) or "No boundary."
+        local away = Game.DistanceTo(area)
+        if away == math.huge then
+            lobby.area:SetText("Waypoint is on another continent. " .. boundary)
+        elseif away and area.yards and away > area.yards then
+            lobby.area:SetText(("Waypoint is %d yds from you. "):format(math.floor(away + 0.5)) .. boundary)
+        else
+            lobby.area:SetText("Waypoint set. " .. boundary)
+        end
+    end
+    if not lobby.boundary:HasFocus() then
+        lobby.boundary:SetText(area and area.yards and tostring(area.yards) or "")
+    end
     lobby.power:SetText(Game.On() and "Turn off" or "Turn on")
     lobby.stop:SetShown((checking and (Game.Starter() or leads)) or (Game.Playing() and leads) or false)
     lobby.stop:SetText(Game.Playing() and "Stop round" or "Cancel")
     lobby.shuffle:SetShown(picking or (checking and Game.Starter()) or false)
     lobby.main:SetShown(checking or picking or false)
     local ready = checking and round.ready[Roster.Me()] == "ready"
-    lobby.main:SetText(checking and (ready and "You're ready" or "Ready") or "Open ready check")
+    local waiting = Game.WaitingOn()
+    local label = waiting == "bounds" and "Get inside the boundary" or waiting == "focus" and "Clear your focus"
+        or waiting and "Clear your target"
+        or ready and "You're ready" or "Ready"
+    lobby.main:SetText(checking and label or "Open ready check")
 end
 
 ---------------------------------------------------------------- the score
@@ -171,19 +258,96 @@ local function buildHud()
     end)
     hud.clock = hud.header:CreateFontString("HideNseekClock", "OVERLAY", "GameFontNormalLarge")
     hud.clock:SetPoint("RIGHT", -32, 0)
+    ns.Haunt(hud.clock, 18)
+    -- Something is watching.
+    for i, x in ipairs({ -7, 7 }) do
+        local eye = hud:CreateTexture(nil, "ARTWORK")
+        eye:SetSize(5, 5)
+        eye:SetPoint("TOP", x, -33)
+        eye:SetColorTexture(1, 0.16, 0.16, 1)
+        hud["eye" .. i] = eye
+    end
     hud.score = hud:CreateFontString("HideNseekCounts", "OVERLAY", "GameFontHighlightLarge")
-    hud.score:SetPoint("TOP", 0, -40)
+    hud.score:SetPoint("TOP", 0, -42)
     hud.role = hud:CreateFontString("HideNseekRole", "OVERLAY", "GameFontNormal")
     hud.role:SetPoint("TOP", 0, -66)
     hud.role:SetWidth(210)
+    hud.role:SetTextColor(ns.MUTED[1], ns.MUTED[2], ns.MUTED[3])
+    hud.distance = hud:CreateFontString("HideNseekDistance", "OVERLAY", "GameFontHighlight")
+    hud.dq = hud:CreateFontString("HideNseekDQ", "OVERLAY", "GameFontNormalSmall")
+    hud.dq:SetWidth(210)
+    hud.dq:SetTextColor(0.6, 0.42, 0.42)
 
-    alert = CreateFrame("Frame", "HideNseekAlert", UIParent)
+    hud.music = CreateFrame("Slider", "HideNseekMusic", hud, "BackdropTemplate")
+    hud.music:SetOrientation("HORIZONTAL")
+    hud.music:SetSize(120, 10)
+    hud.music:SetMinMaxValues(0, 1)
+    hud.music:SetValueStep(0.05)
+    hud.music:SetObeyStepOnDrag(true)
+    hud.music:EnableMouse(true)
+    ns.Box(hud.music, { 0.16, 0.08, 0.08 }, 1, { 0.36, 0.06, 0.06 })
+    local thumb = hud.music:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(8, 14)
+    thumb:SetColorTexture(1, 0.16, 0.16, 1)
+    hud.music:SetThumbTexture(thumb)
+    local label = hud.music:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("RIGHT", hud.music, "LEFT", -8, 0)
+    label:SetText("Music")
+    hud.musicValue = hud.music:CreateFontString("HideNseekMusicValue", "OVERLAY", "GameFontHighlightSmall")
+    hud.musicValue:SetPoint("LEFT", hud.music, "RIGHT", 8, 0)
+    hud.music:SetScript("OnValueChanged", function(_, value, userInput)
+        if userInput then
+            ns.Sound.SetLevel(value)
+        end
+        hud.musicValue:SetText(("%d%%"):format(math.floor(value * 100 + 0.5)))
+    end)
+    hud.music:SetValue(ns.Sound.Level())
+    hud.musicValue:SetText(("%d%%"):format(math.floor(ns.Sound.Level() * 100 + 0.5)))
+
+    hud.newRound = ns.Button(hud, "HideNseekNewRound", "New round", 120, 24, "BOTTOM", 0, 10, function()
+        report(Game.Open())
+        Window.Open()
+    end, true)
+    hud.waiting = hud:CreateFontString("HideNseekWaiting", "OVERLAY", "GameFontHighlightSmall")
+    hud.waiting:SetPoint("BOTTOM", 0, 14)
+    hud.waiting:SetWidth(210)
+    hud.waiting:SetTextColor(ns.MUTED[1], ns.MUTED[2], ns.MUTED[3])
+    hud.waiting:SetText("Waiting for the raid leader to start a new round")
+end
+
+-- The big warning. Over everything, the black screen included, and kept when the interface is hidden (Alt-Z) or
+-- the scoreboard is closed: missing it means being disqualified.
+local function buildAlert()
+    alert = CreateFrame("Frame", "HideNseekAlert")
     alert:SetSize(700, 90)
     alert:SetPoint("CENTER", 0, 160)
-    alert:SetFrameStrata("FULLSCREEN_DIALOG")
+    alert:SetFrameStrata("TOOLTIP")
+    alert:SetFrameLevel(9100) -- the black screen is 9000
     alert.text = alert:CreateFontString("HideNseekAlertText", "OVERLAY", "GameFontNormalHuge")
     alert.text:SetAllPoints()
-    alert.text:SetTextColor(1, 0.2, 0.1)
+    ns.Haunt(alert.text, 36)
+end
+
+local function refreshAlert()
+    if not alert then
+        buildAlert()
+    end
+    local rule, left = ns.Watch.Warning()
+    local waiting = Game.WaitingOn()
+    if waiting == "bounds" then
+        local round, distance = Game.Round(), Game.Distance()
+        alert:Show()
+        alert.text:SetText("OUTSIDE THE BOUNDARY\n" .. (distance == math.huge and "Another continent"
+            or ("%d / %d yds"):format(math.floor((distance or 0) + 0.5), round.area.yards)))
+    elseif waiting then
+        alert:Show()
+        alert.text:SetText(waiting == "focus" and "CLEAR YOUR FOCUS\nType /clearfocus" or "CLEAR YOUR TARGET\nPress Escape")
+    else
+        alert:SetShown(rule ~= nil)
+        if rule then
+            alert.text:SetText(WARNINGS[rule] .. "\n" .. left)
+        end
+    end
 end
 
 local function clock(seconds)
@@ -206,16 +370,97 @@ local function roleText(round, phase)
         return "Time's up!"
     end
     local role = Game.MyRole()
+    if role == "D" then
+        return "You're disqualified."
+    end
     if role == "H" then
-        return phase == "hiding" and "|cff40ff40Hide!|r No mounts or stealth." or "|cff40ff40You're hiding.|r"
+        return phase == "hiding" and "|cffe8e2d6Hide!|r Nothing faster than running." or "|cffe8e2d6You're hiding.|r"
     elseif role == "S" then
-        return phase == "hiding" and "|cffff8040You're a seeker.|r Wait..."
-            or ("|cffff8040You're a seeker.|r Click a hider within %d yards."):format(C.FIND_YARDS)
+        return phase == "hiding" and "|cffff4d4dYou're a seeker.|r Wait..."
+            or ("|cffff4d4dYou're a seeker.|r Click a hider within %d yards."):format(C.FIND_YARDS)
     end
     return "You're sitting out."
 end
 
+-- "142 / 200 yds", red near the edge.
+local function distanceText(yards, distance)
+    if not distance then
+        return ("? / %d yds"):format(yards)
+    elseif distance == math.huge then
+        return ("|cffff4d4dOther zone / %d yds|r"):format(yards)
+    end
+    local text = ("%d / %d yds"):format(math.floor(distance + 0.5), yards)
+    return distance > yards * C.EDGE and "|cffff4d4d" .. text .. "|r" or text
+end
+
+---------------------------------------------------------------- the waypoint box
+
+local boxClosed -- the waypoint whose box was closed
+
+local function buildWaypointBox()
+    waypointBox = ns.Panel("HideNseekWaypointBox", 190, 58, "Waypoint")
+    waypointBox:ClearAllPoints()
+    waypointBox:SetPoint("TOP", 0, -40)
+    waypointBox:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.moved = true
+    end)
+    waypointBox:SetScript("OnHide", function(self)
+        -- Closed by the player: not put away by us, and not the whole interface hiding (Alt-Z, a cutscene).
+        if not self.hiding and not self:IsShown() then
+            boxClosed = Game.RaidArea() and Game.RaidArea().id
+        end
+    end)
+    waypointBox.text = waypointBox:CreateFontString("HideNseekWaypointDistance", "OVERLAY", "GameFontHighlightLarge")
+    waypointBox.text:SetPoint("TOP", 0, -34)
+end
+
+local function putAway(frame)
+    frame.hiding = true
+    frame:Hide()
+    frame.hiding = nil
+end
+
+-- "Waypoint: 142 / 200 yds" before a round, so everyone can get into place.
+local function refreshWaypointBox()
+    local area = Game.RaidArea()
+    local show = area and not Game.Playing() and boxClosed ~= area.id
+    if not show then
+        if waypointBox and waypointBox:IsShown() then
+            putAway(waypointBox)
+        end
+        return
+    end
+    if not waypointBox then
+        buildWaypointBox()
+    end
+    waypointBox:Show()
+    if not waypointBox.moved then -- under the scoreboard when it's showing, else where the scoreboard goes
+        waypointBox:ClearAllPoints()
+        if hud and hud:IsShown() then
+            waypointBox:SetPoint("TOP", hud, "BOTTOM", 0, -8)
+        else
+            waypointBox:SetPoint("TOP", 0, -40)
+        end
+    end
+    local distance = Game.DistanceTo(area)
+    local text
+    if distance == math.huge then
+        text = "another continent"
+    elseif not distance then
+        text = "?"
+    else
+        text = ("%d"):format(math.floor(distance + 0.5))
+    end
+    text = text .. (area.yards and (" / %d yds"):format(area.yards) or (distance == math.huge and "" or " yds"))
+    if area.yards and distance and distance > area.yards then -- red while outside
+        text = "|cffff4d4d" .. text .. "|r"
+    end
+    waypointBox.text:SetText("Waypoint: " .. text)
+end
+
 local function refreshHud()
+    refreshAlert()
     local round, phase = Game.Round(), Game.Phase()
     local show = round and phase ~= "ready" and round.start and hudClosed ~= round.id and Game.On()
     if not show then
@@ -223,9 +468,6 @@ local function refreshHud()
             local closed = hudClosed
             hud:Hide()
             hudClosed = closed
-        end
-        if alert then
-            alert:Hide()
         end
         return
     end
@@ -235,15 +477,38 @@ local function refreshHud()
     hud:Show()
     local hiders, seekers = Round.Count(round)
     hud.clock:SetText(phase == "over" and "" or clock(Round.Left(round, Game.Now())))
-    hud.score:SetText(("Hiders |cff40ff40%d|r    Seekers |cffff8040%d|r"):format(hiders, seekers))
+    hud.score:SetText(("Hiders |cff40ff40%d|r    Seekers |cffff4d4d%d|r"):format(hiders, seekers))
     hud.role:SetText(roleText(round, phase))
-    hud:SetHeight(78 + math.max(16, math.ceil(hud.role:GetStringHeight() or 0)))
-
-    local rule, left = ns.Watch.Warning()
-    alert:SetShown(rule ~= nil)
-    if rule then
-        alert.text:SetText(WARNINGS[rule] .. "\n" .. left)
+    local y = 66 + math.max(16, math.ceil(hud.role:GetStringHeight() or 0)) + 6
+    hud.distance:SetShown(round.area ~= nil and phase ~= "over")
+    if round.area and phase ~= "over" then
+        hud.distance:SetText(distanceText(round.area.yards, Game.Distance()))
+        hud.distance:ClearAllPoints()
+        hud.distance:SetPoint("TOP", 0, -y)
+        y = y + 20
     end
+    local dqs = {}
+    for _, guid in ipairs(Round.Guids(round, "D")) do
+        dqs[#dqs + 1] = Roster.Name(guid)
+    end
+    hud.dq:SetShown(#dqs > 0)
+    if #dqs > 0 then
+        hud.dq:SetText("DQ'd: " .. table.concat(dqs, ", "))
+        hud.dq:ClearAllPoints()
+        hud.dq:SetPoint("TOP", 0, -y)
+        y = y + math.ceil(hud.dq:GetStringHeight() or 0) + 6
+    end
+    hud.music:ClearAllPoints()
+    hud.music:SetPoint("TOP", 0, -y - 2)
+    y = y + 22
+    local over = phase == "over" and IsInRaid()
+    local again = over and Roster.CanLead(Roster.Me()) or false
+    hud.newRound:SetShown(again)
+    hud.waiting:SetShown(over and not again or false)
+    if over then
+        y = y + 32
+    end
+    hud:SetHeight(y + 4)
 end
 
 ---------------------------------------------------------------- what the rest uses
@@ -281,4 +546,5 @@ function Window.Refresh()
         lobby.duringRound = Game.Playing()
     end
     refreshHud()
+    refreshWaypointBox()
 end

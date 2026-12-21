@@ -4,7 +4,7 @@
 local _, ns = ...
 
 ns.Config = {
-    PROTOCOL = 2,
+    PROTOCOL = 5,
 
     HIDE_TIME = 30,
     SEEK_TIME = 600,
@@ -14,10 +14,14 @@ ns.Config = {
     MUSIC_FADE = 2,       -- fading out, and then the same again fading in
     FINAL_TIME = 30,      -- the music changes when this much is left
 
-    WARNING = 5,          -- a hider has this long to stop breaking a rule
+    WARNING = 5,          -- a player has this long to stop breaking a rule
+    RUN_SPEED = 7,        -- normal running, in yards a second
+    SWIM_SPEED = 4.722,   -- normal swimming
+    SPEED_LIMIT = 1.15,   -- more than 15% faster than either is a rule broken
+    MIN_BOUNDARY = 20,    -- the smallest play area, in yards from the waypoint
+    EDGE = 0.9,           -- the scoreboard's distance turns red past this share of the boundary
     HIDER_AWAY = 60,      -- a hider who logs out has this long to come back
     SEEKER_QUIET = 30,    -- a seeker's addon silent this long is announced
-    CALLOUT_GAP = 10,     -- the same seeker is called out at most this often
 
     BEAT = 10,            -- how often each player's addon says what they are
     CLAIM_WAIT = 3,       -- how long a found hider's addon has to answer

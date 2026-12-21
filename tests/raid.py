@@ -21,7 +21,7 @@ def as_list(table):
 
 
 class Client:
-    def __init__(self, raid, guid, saved=None, cvars=None, on=True, protocol=None):
+    def __init__(self, raid, guid, saved=None, cvars=None, on=True, protocol=None, ignored=None):
         self.raid, self.guid = raid, guid
         self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute((HERE / "wow_stub.lua").read_text(encoding="utf-8"))
@@ -30,6 +30,8 @@ class Client:
         self.stub.now, self.stub.server = raid.now, raid.server
         for name, value in (cvars or {}).items():
             self.stub.cvars[name] = value
+        for name, value in (ignored or {}).items():
+            self.stub.ignored[name] = value
         if saved is not None:
             self.g.HideNseekCharDB = self.copy(saved)
         self.sync()
@@ -78,6 +80,10 @@ class Client:
             s.fire("GLOBAL_MOUSE_UP")
         s.mouseover = s.focusFrame = None
 
+    def clear_target(self):
+        self.stub.target = None
+        self.stub.fire("PLAYER_TARGET_CHANGED")
+
     @property
     def round(self):
         return self.ns.Game.Round()
@@ -120,6 +126,7 @@ class Raid:
         self.rng = random.Random(7)
         self.delay, self.lose, self.double = (0, 0), 0, 0
         self.mail, self.said, self.channels = [], [], []
+        self.longest = 0  # the longest addon message sent
         self.members = [
             dict(guid=f"5826-0A{i:06X}", first=f"P{i}", surname="Og", online=True, leader=i == 0,
                  x=i * 100.0, y=0.0) for i in range(count)
@@ -180,6 +187,7 @@ class Raid:
         if chat:
             client.stub.chat = client.lua.table()
         for text in out:
+            self.longest = max(self.longest, len(text))
             for other in self.all():
                 for _ in range(2 if self.rng.random() < self.double else 1):
                     if other is client or self.rng.random() >= self.lose:
@@ -221,7 +229,8 @@ class Raid:
     def log_in(self, i, client, keep=True):
         self.members[i]["online"] = True
         saved = client.g.HideNseekCharDB if keep else client.lua.eval("{ on = true }")
-        self.clients[self.ids[i]] = Client(self, self.ids[i], saved=saved, cvars=dict(client.stub.cvars.items()))
+        self.clients[self.ids[i]] = Client(self, self.ids[i], saved=saved, cvars=dict(client.stub.cvars.items()),
+                                           ignored=dict(client.stub.ignored.items()))
         self.sync()
 
     def agreed(self):

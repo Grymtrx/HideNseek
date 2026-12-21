@@ -69,6 +69,13 @@ function Roster.Guids()
     return guids
 end
 
+-- The name the ignore list wants, as the game writes it, or nil.
+function Roster.IgnoreName(guid)
+    local unit = units[guid]
+    local name = unit and Ask(GetUnitName, unit, true)
+    return type(name) == "string" and name ~= "" and name ~= UNKNOWNOBJECT and name or nil
+end
+
 function Roster.Name(guid)
     return names[guid] or "Someone"
 end
@@ -99,6 +106,14 @@ local function position(unit)
     local ok, y, x, _, map = pcall(UnitPosition, unit)
     if ok then
         return ns.Plain(x), ns.Plain(y), ns.Plain(map)
+    end
+end
+
+-- x, y and map for a unit, or nil when the game won't say.
+function Roster.Position(unit)
+    local x, y, map = position(unit)
+    if x and y then
+        return x, y, map
     end
 end
 
