@@ -1,6 +1,6 @@
 # HideNseek: competitive Hide & Seek
 
-Status: designed 2026-12-21, reviewed, awaiting the owner's approval. Builds on `2026-12-21-play-area-design.md` (v1.6.0).
+Status: designed and approved 2026-12-21. Builds on `2026-12-21-play-area-design.md` (v1.6.0).
 
 Points marked **(my call)** were not decided by the owner. Everything else was.
 
