@@ -15,7 +15,7 @@ Everyone playing needs it. Nobody has to be in the same guild, and everyone stay
 3. Move it into `World of Warcraft\_forever_\Interface\AddOns`, so that `AddOns\HideNseek\HideNseek.toc` exists.
 4. Restart WoW, and check **HideNseek** is ticked under **AddOns**.
 
-**To update:** replace the `HideNseek` folder with the new one, and restart WoW. A `/reload` misses any new files. Everyone playing needs a matching version (1.6.0 or newer for this one). If yours is too old, the ready check shows `old version` beside your name.
+**To update:** replace the `HideNseek` folder with the new one, and restart WoW. A `/reload` misses any new files. Everyone playing needs a matching version (1.7.0 or newer for this one). If yours is too old, the ready check shows `old version` beside your name.
 
 **To work on it:** link this folder into the game instead. In PowerShell:
 
@@ -31,7 +31,7 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 2. The raid leader or an assistant types `/hns` and clicks **Turn on**. For a play area, they stand in the middle, click **Drop waypoint**, type a boundary in yards (20 or more). Leave it empty for no boundary. Everyone in the raid gets a small **Waypoint** box straight away, showing how far they are (`Waypoint: 142 / 200 yds`, red while outside), so they can walk in before the ready check.
 3. Click **Open ready check**. Teams are random. Everyone clears their target (Escape) and clicks **Ready**, which also turns the addon on for them.
 4. Hiders get 30 seconds. Seekers see a black screen.
-5. Seekers have 10 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
+5. Seekers have 5 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
 6. Hiders still hidden at 0:00 win. If everyone's found, the seekers win. If there are no seekers left, the hiders still hidden win straight away.
 7. When it's over, the raid leader or an assistant clicks **New round** on the scoreboard to go again.
 
@@ -90,11 +90,11 @@ Breaking a rule shows a big warning with a 5-second countdown. Stop in time and 
 
 **Seekers:** a hider can only be targeted by clicking their character. Targeting one any other way (`/tar`, macros, raid frames, `/assist`), setting one as focus, or following one gives the warning, and is never a find. So does still having a hider targeted when hiding starts.
 
-**Disqualified** players are announced, listed on everyone's scoreboard as DQ'd, and can't win. Everything stays hidden for them until the round ends. Everyone else's game puts them on its ignore list, so they sit the round out in silence. They come off it as soon as the round ends, is stopped, or the DQ is undone, even after a crash. Anyone you had already ignored yourself stays ignored. If your ignore list is full, they're skipped.
+**Disqualified** players are announced as "disqualified: rule violation", listed on everyone's scoreboard as DQ'd, and can't win. Everything stays hidden for them until the round ends. Everyone else's game puts them on its ignore list, so they sit the round out in silence. They come off it as soon as the round ends, is stopped, or the DQ is undone, even after a crash. Anyone you had already ignored yourself stays ignored. If your ignore list is full, they're skipped.
 
 If the last hider is disqualified, the seekers win. If the last seeker is, or leaves the raid, the hiders still hidden win straight away, and nobody is ignored.
 
-Dying makes a hider a seeker, without the word "cheated". Logging out or turning the addon off does the same after a minute.
+Dying makes a hider a seeker, announced as "died and is now a seeker", not as a rule violation. Logging out or turning the addon off does the same after a minute.
 
 It can't catch voice chat tips, second accounts, or someone who edits the addon. Ignoring only silences the game's own chat, not Discord.
 

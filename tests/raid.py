@@ -8,7 +8,7 @@ import lupa.lua51 as lua51
 HERE = Path(__file__).parent
 ADDON = HERE.parent
 STEP = 0.1
-HIDE, SEEK, SETTLE = 30, 600, 5
+HIDE, SEEK, SETTLE = 30, 300, 5
 
 
 def toc_files():

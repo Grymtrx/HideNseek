@@ -4,10 +4,10 @@
 local _, ns = ...
 
 ns.Config = {
-    PROTOCOL = 5,
+    PROTOCOL = 6,
 
     HIDE_TIME = 30,
-    SEEK_TIME = 600,
+    SEEK_TIME = 300,
     FIND_YARDS = 5,
     SEEKER_SHARE = 2 / 5, -- random teams: two seekers and three hiders in every five
     VOLUME = 0.3,         -- music and effects sliders during a round, 0 to 1

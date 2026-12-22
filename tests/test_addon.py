@@ -6,7 +6,7 @@ import pytest
 from raid import HIDE, SEEK, SETTLE, STEP, Client, Raid, as_list
 
 FOUND = "P1 Og has been found by P0 Og!"
-DQ = "P1 Og cheated ({}) and is disqualified!"
+DQ = "P1 Og is disqualified: rule violation ({})"
 NO_SEEKERS = "No seekers left! The winning hiders: P1 Og, P2 Og, P3 Og"
 HIDE_SOUND, GONG, LAUGH, CTHUN, FANFARE, GOLD = 569423, 565564, 551682, 546623, 567495, 567413
 
@@ -15,6 +15,13 @@ def sounds(client):
     return [s.file for s in as_list(client.stub.sounds)]
 
 # ---------------------------------------------------------------- the ready check
+
+
+def test_seeking_lasts_five_minutes():
+    raid = Raid()
+    raid.seek()
+    assert 295 <= raid.lead.ns.Round.Left(raid.lead.round, raid.lead.ns.Game.Now()) <= 300
+    assert raid.lead.ns.Config.PROTOCOL == 6
 
 
 def test_everyone_ready_starts_hiding():
@@ -292,7 +299,7 @@ def test_an_unclear_click_is_neither_a_find_nor_an_accusation():
     raid.near(0, 1)
     raid[0].target(raid.ids[1], "near")
     raid.run(4)
-    assert raid.agreed() == (3, 1) and not raid.about("cheated")
+    assert raid.agreed() == (3, 1) and not raid.about("disqualified")
     assert not raid[0].g.HideNseekAlert.shown
 
 
@@ -302,7 +309,7 @@ def test_hiders_may_target_anyone():
     raid[1].target(raid.ids[2], "tar")
     raid[1].target(raid.ids[0], "tar")
     raid.run(2)
-    assert not raid.about("cheated")
+    assert not raid.about("disqualified")
 
 
 def test_two_seekers_at_once():
@@ -342,7 +349,7 @@ def test_too_fast_on_either_side(kind):
     assert raid[1].g.HideNseekAlertText.text.startswith("SLOW DOWN") and raid.agreed() == (3, 2)
     raid.run(3)
     assert raid.agreed() == (2, 1)
-    assert "P1 Og cheated (went too fast) and is disqualified!" in raid.said
+    assert "P1 Og is disqualified: rule violation (went too fast)" in raid.said
 
 
 def test_fifteen_percent_and_falling_are_fine():
@@ -390,7 +397,7 @@ def test_a_wrong_target_warns_then_disqualifies(how):
     assert raid.agreed() == (3, 2)  # never a find
     raid.run(3)
     assert raid[1].role == "D"
-    assert "P1 Og cheated (targeted a hider without clicking them) and is disqualified!" in raid.said
+    assert "P1 Og is disqualified: rule violation (targeted a hider without clicking them)" in raid.said
 
 
 def test_clearing_the_target_in_time():
@@ -400,7 +407,7 @@ def test_clearing_the_target_in_time():
     raid.run(3)
     raid[1].clear_target()
     raid.run(5)
-    assert raid[1].role == "S" and not raid.about("cheated")
+    assert raid[1].role == "S" and not raid.about("disqualified")
 
 
 def test_targeted_while_the_screen_is_black():
@@ -429,7 +436,7 @@ def test_follow_and_focus():
     raid[1].stub.focus = raid.ids[2]
     raid[1].stub.fire("PLAYER_FOCUS_CHANGED")
     raid.run(7)
-    assert "P1 Og cheated (set a hider as focus) and is disqualified!" in raid.said
+    assert "P1 Og is disqualified: rule violation (set a hider as focus)" in raid.said
 
 
 def test_found_during_a_warning_is_found():
@@ -1094,7 +1101,7 @@ def test_the_windows():
     assert raid[1].g.HideNseekScore.shown
     assert raid[1].g.HideNseekClock.text.startswith("0:2")
     raid.seek()
-    assert raid[1].g.HideNseekClock.text.startswith("9:5")
+    assert raid[1].g.HideNseekClock.text.startswith("4:5")
     assert "3" in raid[1].g.HideNseekCounts.text
     raid[1].g.HideNseekScore.Hide(raid[1].g.HideNseekScore)
     raid.run(1)
@@ -1233,7 +1240,7 @@ def test_going_out_of_bounds_warns_then_disqualifies():
     assert raid[2].g.HideNseekAlertText.text.startswith("OUT OF BOUNDS") and raid.agreed() == (3, 1)
     raid.run(3)
     assert raid[2].role == "D"
-    assert "P2 Og cheated (went out of bounds) and is disqualified!" in raid.said
+    assert "P2 Og is disqualified: rule violation (went out of bounds)" in raid.said
 
 
 def test_coming_back_in_time():
@@ -1245,7 +1252,7 @@ def test_coming_back_in_time():
     raid.members[2]["x"] = 100.0
     raid.sync()
     raid.run(5)
-    assert raid[2].role == "H" and not raid.about("cheated")
+    assert raid[2].role == "H" and not raid.about("disqualified")
 
 
 def test_another_zone_is_out_of_bounds():

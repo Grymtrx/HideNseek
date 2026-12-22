@@ -31,7 +31,7 @@ end
 -- What a change to a player sounds like, or nil for one nobody needs to hear about.
 function Announce.Change(name, reason, byName, role)
     if CHEATS[reason] then
-        return name .. " cheated (" .. CHEATS[reason] .. ") and is disqualified!"
+        return name .. " is disqualified: rule violation (" .. CHEATS[reason] .. ")"
     elseif reason == "found" then
         return name .. " has been found by " .. byName .. "!"
     elseif reason == "left" then
