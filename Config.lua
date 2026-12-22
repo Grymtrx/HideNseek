@@ -9,6 +9,7 @@ ns.Config = {
     HIDE_TIME = 30,
     SEEK_TIME = 300,
     FIND_YARDS = 5,
+    FIND_SLACK = 3,       -- a found hider refuses a find from further than FIND_YARDS + this (for lag)
     SEEKER_SHARE = 2 / 5, -- random teams: two seekers and three hiders in every five
     VOLUME = 0.3,         -- music and effects sliders during a round, 0 to 1
     MUSIC_FADE = 2,       -- fading out, and then the same again fading in

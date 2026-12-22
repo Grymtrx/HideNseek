@@ -106,9 +106,12 @@ function Round.Merge(r, guid, role, rev, reason, by, own)
 end
 
 -- A seeker says they found a hider. Returns true if the claim is good. Of several, the earliest counts.
+-- Someone found a moment ago can already find: their own word that they're a seeker may not be here yet.
 function Round.Claim(r, hider, rev, by, sent, now)
     local from = r.start and r.start + C.HIDE_TIME
-    if not from or sent < from or sent >= from + C.SEEK_TIME then
+    if not (Round.Is(r, by, "S") or r.claims[by]) then
+        return false
+    elseif not from or sent < from or sent >= from + C.SEEK_TIME then
         return false
     elseif not Round.Is(r, hider, "H") or rev < r.players[hider].rev then
         return false

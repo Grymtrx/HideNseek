@@ -717,7 +717,17 @@ function handlers.CLAIM(roundId, sender, hider, rev, sent)
     if not (r and r.id == roundId and r.start and not r.result and rev and sent) then
         return
     end
-    if Round.Claim(r, hider, rev, sender, sent, now()) and hider == Roster.Me() then
+    if not (Round.Claim(r, hider, rev, sender, sent, now()) and hider == Roster.Me()) then
+        return
+    end
+    -- This player's own word decides: a find from clearly too far away is refused, with a new number that
+    -- keeps them hiding everywhere. A position nobody can read is no reason to refuse.
+    local yards = Roster.Distance(sender)
+    if yards and yards > C.FIND_YARDS + C.FIND_SLACK then
+        changeMe("H", "refused")
+        ns.Print(("%s's find was refused: they were %s."):format(Roster.Name(sender),
+            yards == math.huge and "on another continent" or ("%d yards away"):format(math.floor(yards + 0.5))))
+    else
         changeMe("S", "found", sender)
     end
 end

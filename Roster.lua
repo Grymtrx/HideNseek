@@ -146,6 +146,22 @@ function Roster.Position(unit)
     end
 end
 
+-- Yards from this player to a raid member: math.huge on another map, nil if either position is unknown.
+function Roster.Distance(guid)
+    local unit = units[guid]
+    if not unit then
+        return nil
+    end
+    local x1, y1, map1 = position("player")
+    local x2, y2, map2 = position(unit)
+    if not (x1 and y1 and x2 and y2) then
+        return nil
+    elseif map1 ~= map2 then
+        return math.huge
+    end
+    return math.sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2)
+end
+
 function Roster.Within(guid, yards)
     local unit = units[guid]
     if not unit then

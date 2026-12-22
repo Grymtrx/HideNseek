@@ -88,7 +88,7 @@ Breaking a rule shows a big warning with a 5-second countdown. Stop in time and 
 - no stealth, Shadowmeld, invisibility potions or cloaking devices
 - no going into an instance
 
-**Seekers:** a hider can only be targeted by clicking their character. Targeting one any other way (`/tar`, macros, raid frames, `/assist`), setting one as focus, or following one gives the warning, and is never a find. So does still having a hider targeted when hiding starts.
+**Seekers:** a hider can only be targeted by clicking their character. Targeting one any other way (`/tar`, macros, raid frames, `/assist`), setting one as focus, or following one gives the warning, and is never a find. So does still having a hider targeted when hiding starts. A find from clearly further than 5 yards is refused by the hider's addon. While you're being warned for anything, you can't find anyone.
 
 **Disqualified** players are announced as "disqualified: rule violation", listed on everyone's scoreboard as DQ'd, and can't win. Everything stays hidden for them until the round ends. Everyone else's game puts them on its ignore list, so they sit the round out in silence. They come off it as soon as the round ends, is stopped, or the DQ is undone, even after a crash. Anyone you had already ignored yourself stays ignored. If your ignore list is full, they're skipped.
 

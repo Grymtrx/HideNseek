@@ -312,7 +312,8 @@ def test_sender_spellings_are_all_accepted(name):
 def test_duel_range_when_positions_are_hidden():
     raid = Raid()
     raid.seek()
-    raid[0].stub.noPositions = True
+    for client in raid.all():  # the hider's addon can't measure either, so it doesn't refuse
+        client.stub.noPositions = True
     raid[0].stub.duel = False
     raid[0].target(raid.ids[1])
     raid.run(1)
@@ -320,6 +321,70 @@ def test_duel_range_when_positions_are_hidden():
     raid[0].stub.duel = True
     raid.run(1)
     assert raid.agreed() == (2, 2)
+
+
+def test_only_seekers_can_find():
+    raid = Raid()
+    raid.seek()
+    raid.members[2]["x"] = raid.members[1]["x"] + 2
+    raid.sync()
+    raid.forge(claim_text(raid, 2, 1), "P2-Og")  # a hider claiming a hider
+    raid.run(5)
+    assert raid.agreed() == (3, 1)
+
+
+def test_a_hider_found_a_moment_ago_can_find():
+    # P1's own word that they're a seeker can arrive after their first find, on a bad connection.
+    raid = Raid()
+    raid.seek()
+    ns, r, (p0, p1, p2, p3) = raid.lead.ns, raid.lead.round, raid.ids
+    now = ns.Game.Now()
+    assert not ns.Round.Claim(r, p3, 0, p2, now, now)  # a hider can't find
+    assert ns.Round.Claim(r, p1, 0, p0, now, now)  # P0 finds P1: pending here for up to 3 seconds
+    assert ns.Round.Is(r, p1, "H")
+    assert ns.Round.Claim(r, p2, 0, p1, now, now)  # P1 can already find
+
+
+def test_a_find_from_far_away_is_refused():
+    raid = Raid()
+    raid.seek()  # P0 stands 100 yards from P1
+    raid.forge(claim_text(raid, 0, 1), "P0-Og")
+    raid.run(5)
+    assert raid.agreed() == (3, 1) and not raid.about("found")
+    raid.catch(0, 1)  # walking up and clicking still works
+    raid.run(3)
+    assert raid.agreed() == (2, 2)
+
+
+def test_a_find_just_past_five_yards_is_allowed_for_lag():
+    raid = Raid()
+    raid.seek()
+    raid.near(0, 1, 7)
+    raid.forge(claim_text(raid, 0, 1), "P0-Og")
+    raid.run(5)
+    assert raid.agreed() == (2, 2)
+
+
+def test_a_far_find_is_accepted_when_the_hider_has_no_position():
+    raid = Raid()
+    raid.seek()
+    raid[1].stub.noPositions = True
+    raid.forge(claim_text(raid, 0, 1), "P0-Og")
+    raid.run(5)
+    assert raid.agreed() == (2, 2)
+
+
+def test_no_finds_during_a_warning():
+    raid = Raid()
+    raid.seek()
+    raid[0].stub.flags.mounted = True
+    raid.run(1)
+    raid.catch(0, 1)
+    raid.run(2)
+    assert raid.agreed() == (3, 1)
+    raid[0].stub.flags.mounted = False
+    raid.run(2)
+    assert raid.agreed() == (2, 2)  # still targeted and close: it counts now
 
 
 def test_an_unclear_click_is_neither_a_find_nor_an_accusation():

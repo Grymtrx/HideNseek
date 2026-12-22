@@ -236,7 +236,7 @@ function Watch.Tick()
     if tagged then
         if not seekingNow() or not ns.Game.IsHider(tagged) or ns.Roster.GUID("target") ~= tagged then
             tagged = nil
-        elseif ns.Roster.Within(tagged, C.FIND_YARDS) then
+        elseif not breaking and ns.Roster.Within(tagged, C.FIND_YARDS) then -- no finds while warned
             ns.Game.Found(tagged)
         end
     end
