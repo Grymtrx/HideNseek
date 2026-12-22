@@ -183,6 +183,8 @@ count in `STATUS` **(my call)**. It's self-reported, which is acceptable for a j
   From then on they stay frozen until found or the round ends. A found hider becomes a seeker and can move.
 - **Seekers** are frozen during their black screen, from the start of hiding **(my call: the black screen's
   text adds "Stay where you are")**.
+- **Grace (owner's call):** 1 second (`FREEZE_GRACE`) to come to a stop once frozen. The spot is wherever
+  you are when it ends.
 - **Moving** means walking off your spot. Turning, looking around and jumping in place are fine.
   - With positions: leaving a circle of 2 yards (`FREEZE_YARDS`) around your spot. Height doesn't count.
   - Without positions: the game says you're moving (`GetUnitSpeed("player")` above 0).

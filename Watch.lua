@@ -221,6 +221,7 @@ local function state(round, phase, role)
     local freeze = round.freeze
     if freeze.key ~= phase .. role then
         freeze.key, freeze.spot = phase .. role, nil
+        freeze.graceEnd = GetTime() + C.FREEZE_GRACE
         movedAt, lastSpot = nil, nil
     end
     return freeze
@@ -267,11 +268,14 @@ local function stillMoving()
     return apart(now, lastSpot) > STILL
 end
 
--- Strikes one and two give a countdown to stop; still moving when it ends, or a third strike, disqualifies.
+-- A second of grace first, to stop. Then strikes one and two give a countdown to stop; still moving when it ends, or a third strike, disqualifies.
 -- Returns true if this player was disqualified.
 local function checkFreeze(phase, role)
     local freeze = state(ns.Game.Round(), phase, role)
-    if movedAt then
+    if GetTime() < (freeze.graceEnd or 0) then -- still coming to a stop: the spot is wherever they end up
+        freeze.spot = nil
+        return false
+    elseif movedAt then
         local gone = GetTime() - movedAt
         if gone >= movedFor - STILL and not lastSpot then
             lastSpot = here()

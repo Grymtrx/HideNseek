@@ -21,6 +21,7 @@ ns.Config = {
     SPEED_LIMIT = 1.15,   -- more than 15% faster than either is a rule broken
     FREEZE_YARDS = 2,     -- frozen players may drift this far from their spot
     STRIKES = { 5, 3 },   -- seconds to stop after the first and second strike; the third disqualifies
+    FREEZE_GRACE = 1,     -- seconds to come to a stop once frozen, before strikes start
     FREEZE_SHOW = 3,      -- how long FREEZE IN PLACE stays up
     HOT_TIME = 60,        -- hot or cold glows for seekers when this much is left
     HOT_FAR = 100,        -- all blue at this many yards from the nearest hider, or more

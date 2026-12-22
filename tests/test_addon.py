@@ -627,6 +627,18 @@ def test_jumping_when_the_countdown_ends_is_fine():
     assert raid[1].role == "H" and raid[1].ns.Watch.Strikes() == 1
 
 
+def test_a_second_of_grace_to_stop_when_the_freeze_starts():
+    raid = Raid()
+    to_seeking(raid)
+    walk(raid, 1, 0.8)  # still running when FREEZE IN PLACE comes up, and stops within the second
+    fast(raid[1], current=0)
+    raid.run(3)
+    assert raid[1].ns.Watch.Strikes() == 0 and raid[1].role == "H"
+    move(raid, 1, 3)  # the spot is where they stopped
+    raid.run(1)
+    assert raid[1].ns.Watch.Strikes() == 1
+
+
 def test_walking_into_the_round_is_one_strike():
     raid = Raid(start=False)
     raid.open()

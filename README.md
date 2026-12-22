@@ -86,7 +86,7 @@ Breaking a rule shows a big warning with a 5-second countdown. Stop in time and 
 - no mounts, at any speed, and no flight paths
 - with a play area: no further from the waypoint than the boundary, and no other zone. The scoreboard shows how far you are, like `142 / 200 yds`, red near the edge. Height doesn't count
 
-**Frozen:** hiders from the end of hiding until they're found, and seekers while their screen is black. Turning, looking around and jumping in place are fine; walking more than 2 yards off your spot is a strike:
+**Frozen:** hiders from the end of hiding until they're found, and seekers while their screen is black. You get 1 second to come to a stop, and wherever you stop is your spot. Turning, looking around and jumping in place are fine; walking more than 2 yards off your spot is a strike:
 
 1. YOU MOVED, with 5 seconds to stop. Still moving when it ends is a DQ.
 2. The same, with 3 seconds.
