@@ -181,6 +181,8 @@ class Raid:
             self.deliver()
 
     def post(self, client):
+        i = self.ids.index(client.guid)
+        name = f"P{i}-Og"  # members can be removed, so not looked up there
         out, chat = as_list(client.stub.out), as_list(client.stub.chat)
         if out:
             client.stub.out = client.lua.table()
@@ -191,7 +193,7 @@ class Raid:
             for other in self.all():
                 for _ in range(2 if self.rng.random() < self.double else 1):
                     if other is client or self.rng.random() >= self.lose:
-                        self.mail.append((self.now + self.rng.uniform(*self.delay), other, text))
+                        self.mail.append((self.now + self.rng.uniform(*self.delay), other, text, name))
         for message in chat:
             self.said.append(message.text)
             self.channels.append(message.channel)
@@ -202,9 +204,14 @@ class Raid:
     def deliver(self):
         due = [m for m in self.mail if m[0] <= self.now]
         self.mail = [m for m in self.mail if m[0] > self.now]
-        for _, client, text in sorted(due, key=lambda m: m[0]):
+        for _, client, text, name in sorted(due, key=lambda m: m[0]):
             if client in self.clients.values():
-                client.stub.fire("CHAT_MSG_ADDON", "HideNseek", text, "RAID")
+                client.stub.fire("CHAT_MSG_ADDON", "HideNseek", text, "RAID", name)
+
+    def forge(self, text, name):
+        """Sends text to everyone as if from a player whose game name is name. It lands on the next run."""
+        for client in self.all():
+            self.mail.append((self.now, client, text, name))
 
     def seek(self):
         self.run(HIDE)

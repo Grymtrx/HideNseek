@@ -783,9 +783,14 @@ function handlers.NEED(roundId)
     end
 end
 
-function Game.Receive(text)
+-- from: the sender's name, as the game gives it. A message whose name belongs to someone else is a forgery.
+function Game.Receive(text, from)
     local kind, protocol, roundId, sender, rest = Net.Read(text)
     if not kind or not handlers[kind] or sender == Roster.Me() then
+        return
+    end
+    local real = Roster.FromSender(from)
+    if real and real ~= sender then
         return
     end
     if not Roster.Unit(sender) then

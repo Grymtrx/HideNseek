@@ -69,6 +69,35 @@ function Roster.Guids()
     return guids
 end
 
+local function plainName(name)
+    return type(name) == "string" and name:lower():gsub("[%s%-]", "") or nil
+end
+
+-- The raid member the game says sent a message, or nil if the name fits nobody, or more than one. The game
+-- may give the first name alone, or with the surname joined by a dash or a space.
+function Roster.FromSender(name)
+    name = plainName(name)
+    if not name or name == "" then
+        return nil
+    end
+    local match
+    for guid, unit in pairs(units) do
+        local ok, first, surname = pcall(UnitName, unit)
+        first, surname = ok and ns.Plain(first), ok and ns.Plain(surname)
+        local spellings = { first, type(first) == "string" and type(surname) == "string" and first .. surname or nil,
+            Ask(GetUnitName, unit, true), names[guid] }
+        for _, spelling in pairs(spellings) do
+            if plainName(spelling) == name then
+                if match and match ~= guid then
+                    return nil
+                end
+                match = guid
+            end
+        end
+    end
+    return match
+end
+
 -- The name the ignore list wants, as the game writes it, or nil.
 function Roster.IgnoreName(guid)
     local unit = units[guid]

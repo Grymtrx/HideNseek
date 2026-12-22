@@ -280,6 +280,35 @@ def test_five_yards():
     assert raid.agreed() == (2, 2)
 
 
+def claim_text(raid, by, hider):
+    """The CLAIM message `by` would send for `hider`."""
+    r = raid[hider].round
+    return ";".join(["CLAIM", str(raid.lead.ns.Config.PROTOCOL), r.id, raid.ids[by], raid.ids[hider],
+                     str(r.players[raid.ids[hider]].rev), str(int(raid.server))])
+
+
+def test_a_forged_sender_is_ignored():
+    raid = Raid()
+    raid.seek()
+    raid.near(0, 1)
+    raid.forge(claim_text(raid, 0, 1), "P3-Og")  # P3 pretends to be the seeker
+    raid.run(5)
+    assert raid.agreed() == (3, 1) and not raid.about("found")
+    raid.forge(claim_text(raid, 0, 1), "P0-Og")  # the same words from the real seeker count
+    raid.run(5)
+    assert raid.agreed() == (2, 2)
+
+
+@pytest.mark.parametrize("name", ["P0", "P0 Og", "P0-Og", "p0-og", "Stranger-Elsewhere"])
+def test_sender_spellings_are_all_accepted(name):
+    raid = Raid()
+    raid.seek()
+    raid.near(0, 1)
+    raid.forge(claim_text(raid, 0, 1), name)  # an unknown name is accepted too: being strict could break games
+    raid.run(5)
+    assert raid.agreed() == (2, 2)
+
+
 def test_duel_range_when_positions_are_hidden():
     raid = Raid()
     raid.seek()
