@@ -19,4 +19,5 @@ Watch.lua
 Game.lua
 Widgets.lua
 Window.lua
+HotCold.lua
 Core.lua

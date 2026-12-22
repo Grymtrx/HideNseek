@@ -36,6 +36,8 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 7. Hiders still hidden at 0:00 win. If everyone's found, the seekers win. If there are no seekers left, the hiders still hidden win straight away.
 8. When it's over, the raid leader or an assistant clicks **New round** on the scoreboard to go again.
 
+**Hot or cold:** in the last minute, seekers' screens glow at the edges: blue when the nearest hider is 100 yards or more away, turning red as they get within 20. The person starting the round can switch it off with the **Hot or cold** button at the top of the window. It needs the game to give positions; without them there's no glow.
+
 Everyone moves on foot, at running speed. Seekers can click a hider from further away: it counts once they get within 5 yards, if that hider is still their target.
 
 Random teams are about two seekers to three hiders, with at least one of each, and new ones are dealt every round. The person starting it can press **Shuffle** to deal again, or click a name to change it. If they pick any seekers before opening the ready check, those teams are used instead.
@@ -132,6 +134,9 @@ The tests can't check these. Try them in your next round:
 - [ ] FREEZE IN PLACE shows, and walking off your spot gives the strikes
 - [ ] Turning and jumping in place don't give a strike
 - [ ] Seekers get a strike for walking during the black screen
+- [ ] Hot or cold glows blue far away and red up close
+- [ ] Messages from every raid member are still accepted (the sender check doesn't drop real ones)
+- [ ] A normal find from up close isn't refused
 
 ## Tests
 

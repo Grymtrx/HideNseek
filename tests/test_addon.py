@@ -645,6 +645,50 @@ def test_a_reload_is_not_a_strike():
     assert raid[1].ns.Watch.Strikes() == 0 and raid[1].role == "H"
 
 
+# ---------------------------------------------------------------- hot or cold
+
+
+def test_hot_or_cold_colours():
+    hc = Raid(start=False).lead.ns.HotCold
+    colour = lambda yards: [round(v, 3) for v in hc.Color(yards)]
+    assert colour(150) == colour(100) == [0.2, 0.45, 1]
+    assert colour(20) == colour(5) == [1, 0.1, 0.1]
+    assert colour(60) == [0.6, 0.275, 0.55]
+
+
+def test_hot_or_cold_in_the_last_minute_for_seekers():
+    raid = Raid()
+    to_seeking(raid)
+    raid.run(SEEK - 62)
+    assert not raid.lead.g.HideNseekHotCold.shown
+    raid.run(3)
+    assert raid.lead.g.HideNseekHotCold.shown and raid.lead.ns.HotCold.Nearest() == 100
+    assert not raid[1].g.HideNseekHotCold.shown  # hiders never see it
+
+
+def test_hot_or_cold_needs_positions():
+    raid = Raid()
+    to_seeking(raid)
+    raid.lead.stub.noPositions = True
+    raid.run(SEEK - 58)
+    assert not raid.lead.g.HideNseekHotCold.shown
+
+
+def test_hot_or_cold_can_be_turned_off_for_the_round():
+    raid = Raid(start=False)
+    raid.lead.slash()
+    raid.lead.stub.click("HideNseekHotColdButton")
+    raid.run(1)
+    assert raid.lead.g.HideNseekHotColdButton.text == "Hot or cold: off"
+    raid.open()
+    raid.ready()
+    raid.run(3)
+    assert raid[2].round.hot is False
+    to_seeking(raid)
+    raid.run(SEEK - 58)
+    assert not raid.lead.g.HideNseekHotCold.shown
+
+
 # ---------------------------------------------------------------- hider rules
 
 

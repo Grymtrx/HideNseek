@@ -2,8 +2,8 @@
 --
 -- Messages, after the kind, protocol, round ID and sender:
 --   OPEN                              a ready check has been opened
---   TEAM   start;send;area;part;parts;list  who is on which team. start is 0 until hiding begins.
---                                     area is map/x/y/yards for the play area, or -
+--   TEAM   start;send;area;hot;part;parts;list  who is on which team. start is 0 until hiding begins.
+--                                     area is map/x/y/yards for the play area, or -. hot is 1 for hot or cold
 --   READY  state                      wait, ready, combat, target or off
 --   STATUS role;rev;reason;by         what I am, when it changes and every few seconds
 --   CLAIM  hider;rev;sent             I found this hider
@@ -126,11 +126,12 @@ local function sendTeam(urgent)
     teamSend = teamSend + 1
     Net.Drop("TEAM")
     -- Everything but the list, with two digits each for the piece numbers, sets how much list fits.
-    local area = areaText(r.area)
-    local header = table.concat({ "TEAM", C.PROTOCOL, r.id, Roster.Me(), r.start or 0, teamSend, area, 99, 99, "" }, ";")
+    local area, hot = areaText(r.area), r.hot and 1 or 0
+    local header = table.concat({ "TEAM", C.PROTOCOL, r.id, Roster.Me(), r.start or 0, teamSend, area, hot, 99, 99, "" },
+        ";")
     local pieces = Net.Pieces(list, LIMIT - #header)
     for i, piece in ipairs(pieces) do
-        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, area, i, #pieces, piece)
+        Net.Send("TEAM" .. i, urgent, "TEAM", r.id, r.start or 0, teamSend, area, hot, i, #pieces, piece)
     end
 end
 
@@ -296,6 +297,7 @@ function Game.Open()
     elseif hiders == 0 then
         return "somebody has to hide"
     end
+    fresh.hot = Game.HotCold()
     local area = db.area
     if area and area.x and area.yards then
         fresh.area = { map = area.map, x = area.x, y = area.y, yards = area.yards }
@@ -420,6 +422,15 @@ end
 -- The waypoint and boundary this player would start a round with: { map, x, y, yards }, or nil.
 function Game.Area()
     return db.area
+end
+
+-- Hot or cold for the rounds this player opens. On unless turned off.
+function Game.HotCold()
+    return db.hotCold ~= false
+end
+
+function Game.SetHotCold(on)
+    db.hotCold = on and true or false
 end
 
 -- The waypoint a leader last dropped in this raid: { map, x, y, yards, from, id }, or nil.
@@ -637,7 +648,7 @@ local function collect(sender, send, part, total, list)
     return players
 end
 
-function handlers.TEAM(roundId, sender, start, send, area, part, total, list)
+function handlers.TEAM(roundId, sender, start, send, area, hot, part, total, list)
     start, part, total = tonumber(start), tonumber(part), tonumber(total)
     if not (start and part and total and list) then
         return
@@ -666,6 +677,9 @@ function handlers.TEAM(roundId, sender, start, send, area, part, total, list)
             Round.Merge(r, guid, player.role, player.rev)
         end
         r.area = r.area or readArea(area)
+        if r.hot == nil then
+            r.hot = hot == "1"
+        end
         return
     elseif same and sender ~= r.starter then
         return
@@ -680,6 +694,7 @@ function handlers.TEAM(roundId, sender, start, send, area, part, total, list)
     end
     r.players = players
     r.area = readArea(area)
+    r.hot = hot == "1"
     if started then
         begin(start)
     end

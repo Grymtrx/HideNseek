@@ -93,6 +93,10 @@ local function buildLobby()
         report(Game.Shuffle())
         Window.Refresh()
     end)
+    lobby.hotCold = ns.Button(lobby.header, "HideNseekHotColdButton", "", 104, 20, "TOPRIGHT", -28, -4, function()
+        Game.SetHotCold(not Game.HotCold())
+        Window.Refresh()
+    end)
     -- The play area: a waypoint where you stand, and a boundary around it.
     lobby.waypoint = ns.Button(lobby, "HideNseekWaypoint", "Drop waypoint", 110, 22, "BOTTOMLEFT", 12, 46, function()
         report(Game.SetWaypoint())
@@ -213,7 +217,8 @@ local function refreshLobby()
     end
     lobby.info:SetText(info(phase, leads) .. title)
     lobby:SetHeight(TOP + math.min(PER_COLUMN, #guids) * ROW + BOTTOM + 8 + (picking and AREA_ROW or 0))
-    for _, part in ipairs({ lobby.waypoint, lobby.boundaryLabel, lobby.boundary, lobby.yards, lobby.area }) do
+    lobby.hotCold:SetText(Game.HotCold() and "Hot or cold: on" or "Hot or cold: off")
+    for _, part in ipairs({ lobby.waypoint, lobby.boundaryLabel, lobby.boundary, lobby.yards, lobby.area, lobby.hotCold }) do
         part:SetShown(picking or false)
     end
     local area = Game.Area()

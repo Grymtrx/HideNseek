@@ -21,7 +21,10 @@ local jobs = {
         ns.Announce.Tick()
         ns.Sound.Tick()
     end),
-    every(0.2, function() ns.Window.Refresh() end),
+    every(0.2, function()
+        ns.Window.Refresh()
+        ns.HotCold.Refresh()
+    end),
     every(0.5, function()
         ns.Game.Tick()
         ns.Hide.Tick()
