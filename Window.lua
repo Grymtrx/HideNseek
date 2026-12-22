@@ -26,9 +26,10 @@ local WARNINGS = {
     focus = "CLEAR YOUR FOCUS",
     follow = "STOP FOLLOWING",
     bounds = "OUT OF BOUNDS",
+    moved = "YOU MOVED",
 }
 
-local lobby, hud, alert, waypointBox
+local lobby, hud, alert, waypointBox, freeze
 local hudClosed
 
 local function report(problem)
@@ -328,6 +329,27 @@ local function buildAlert()
     ns.Haunt(alert.text, 36)
 end
 
+-- FREEZE IN PLACE, in big blue letters, for hiders as the seekers are let loose.
+local function refreshFreeze()
+    local round = Game.Round()
+    local show = Game.Phase() == "seeking" and Game.MyRole() == "H"
+        and Round.Left(round, Game.Now()) > C.SEEK_TIME - C.FREEZE_SHOW
+    if not freeze then
+        freeze = CreateFrame("Frame", "HideNseekFreeze")
+        freeze:SetSize(800, 90)
+        freeze:SetPoint("CENTER", 0, 60)
+        freeze:SetFrameStrata("TOOLTIP")
+        freeze:SetFrameLevel(9100) -- over the black screen, like the warnings
+        freeze.text = freeze:CreateFontString("HideNseekFreezeText", "OVERLAY", "GameFontNormalHuge")
+        freeze.text:SetAllPoints()
+        ns.Haunt(freeze.text, 48)
+        freeze.text:SetTextColor(0.35, 0.65, 1)
+        freeze.text:SetShadowColor(0.2, 0.5, 1, 0.6)
+        freeze.text:SetText("FREEZE IN PLACE")
+    end
+    freeze:SetShown(show)
+end
+
 local function refreshAlert()
     if not alert then
         buildAlert()
@@ -546,5 +568,6 @@ function Window.Refresh()
         lobby.duringRound = Game.Playing()
     end
     refreshHud()
+    refreshFreeze()
     refreshWaypointBox()
 end

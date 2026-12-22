@@ -34,7 +34,7 @@ local function build()
             self.alpha = math.max(want, self.alpha - step)
         end
         self:SetAlpha(self.alpha)
-        self.text:SetText(want == 1 and ("The hiders are hiding\n" .. left) or "Go find them!")
+        self.text:SetText(want == 1 and ("The hiders are hiding\nStay where you are\n" .. left) or "Go find them!")
         if self.alpha == 0 and want == 0 then
             self:Hide()
         end

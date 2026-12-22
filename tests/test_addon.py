@@ -544,6 +544,107 @@ def test_found_during_a_warning_is_found():
     assert raid[1].role == "S" and raid[1].round.players[raid.ids[1]].reason == "found"
 
 
+# ---------------------------------------------------------------- freeze in place
+
+
+def move(raid, i, dx, speed=7):
+    raid.members[i]["x"] += dx
+    raid.sync()
+    fast(raid[i], current=speed)
+
+
+def to_seeking(raid):
+    """Runs to the first tick of seeking, so timings from its start are exact."""
+    while raid.lead.phase != "seeking":
+        raid.run(STEP)
+
+
+def test_freeze_in_place_shows_for_hiders():
+    raid = Raid()
+    to_seeking(raid)
+    raid.run(0.4)
+    assert raid[1].g.HideNseekFreeze.shown and raid[1].g.HideNseekFreezeText.text == "FREEZE IN PLACE"
+    assert not raid[0].g.HideNseekFreeze.shown
+    raid.run(3.5)
+    assert not raid[1].g.HideNseekFreeze.shown
+
+
+def test_moving_gives_three_strikes():
+    raid = Raid()
+    raid.seek()
+    move(raid, 1, 3)
+    raid.run(1)
+    assert raid[1].g.HideNseekAlertText.text.startswith("YOU MOVED") and raid[1].ns.Watch.Strikes() == 1
+    fast(raid[1], current=0)
+    raid.run(5)
+    assert raid[1].role == "H" and not raid[1].g.HideNseekAlert.shown
+    move(raid, 1, 3)
+    raid.run(1)
+    rule, left = raid[1].ns.Watch.Warning()
+    assert raid[1].ns.Watch.Strikes() == 2 and rule == "moved" and left <= 3  # 3 seconds this time
+    fast(raid[1], current=0)
+    raid.run(3)
+    move(raid, 1, 3)
+    raid.run(1)
+    assert raid[1].role == "D"
+    assert "P1 Og is disqualified: rule violation (moved while frozen)" in raid.said
+
+
+def test_still_moving_when_the_countdown_ends_disqualifies():
+    raid = Raid()
+    raid.seek()
+    move(raid, 1, 3)
+    raid.run(5.5)
+    assert raid[1].role == "D"
+
+
+def test_jumping_in_place_is_not_moving():
+    raid = Raid()
+    raid.seek()
+    move(raid, 1, 1.5)  # a little drift and a jump: speed above 0, still on the spot
+    raid.run(6)
+    assert raid[1].ns.Watch.Strikes() == 0 and raid[1].role == "H"
+
+
+def test_without_positions_any_movement_is_moving():
+    raid = Raid()
+    raid.seek()
+    raid[1].stub.noPositions = True
+    fast(raid[1], current=7)
+    raid.run(1)
+    assert raid[1].ns.Watch.Strikes() == 1
+
+
+def test_hiders_may_move_while_hiding_and_found_hiders_may_move():
+    raid = Raid()
+    move(raid, 1, 30)
+    raid.run(2)
+    assert raid[1].ns.Watch.Strikes() == 0
+    fast(raid[1], current=0)
+    raid.seek()
+    raid.catch(0, 1)
+    raid.run(2)
+    move(raid, 1, 30)
+    raid.run(6)
+    assert raid[1].role == "S" and raid[1].ns.Watch.Strikes() == 0
+
+
+def test_seekers_are_frozen_in_the_dark():
+    raid = Raid()
+    assert "Stay where you are" in raid.lead.g.HideNseekBlackout.text.text
+    move(raid, 0, 3)
+    raid.run(1)
+    assert raid.lead.ns.Watch.Strikes() == 1
+
+
+def test_a_reload_is_not_a_strike():
+    raid = Raid()
+    raid.seek()
+    raid.log_in(1, raid.log_out(1))
+    raid.run(3)
+    assert raid[1].ns.Watch.Strikes() == 0 and raid[1].role == "H"
+
+
 # ---------------------------------------------------------------- hider rules
 
 
@@ -1326,8 +1427,7 @@ def test_out_of_bounds_blocks_the_ready_check():
 
 
 def test_going_out_of_bounds_warns_then_disqualifies():
-    raid = started_with_area()
-    raid.seek()
+    raid = started_with_area()  # while hiding, when hiders may still walk
     raid.members[2]["x"] = 250.0
     raid.sync()
     raid.run(4)
@@ -1339,7 +1439,6 @@ def test_going_out_of_bounds_warns_then_disqualifies():
 
 def test_coming_back_in_time():
     raid = started_with_area()
-    raid.seek()
     raid.members[2]["x"] = 250.0
     raid.sync()
     raid.run(3)

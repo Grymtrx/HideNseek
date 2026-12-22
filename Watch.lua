@@ -16,14 +16,20 @@ local tagged             -- the hider this seeker clicked, and still has targete
 local unclear            -- a hider this seeker targeted with a click that might have been meant for them
 local following          -- who this player is following
 local breaking, breakAt  -- the rule this player is breaking, and since when
+local spot               -- where this player froze: { x, y }, or true when positions are unknown
+local strikes, strikesFor = 0, nil -- this round's freeze strikes, and the round they're for
+local movedAt, movedFor  -- the freeze countdown: since when, and how long
 
 function Watch.Reset()
     tagged, unclear, breaking, breakAt = nil, nil, nil, nil
+    spot, movedAt, movedFor = nil, nil, nil
 end
 
--- The rule being broken and the seconds left to stop, or nil.
+-- The rule being broken and the seconds left to stop, or nil. A freeze countdown comes first.
 function Watch.Warning()
-    if breaking then
+    if movedAt then
+        return "moved", math.max(0, math.ceil(movedFor - (GetTime() - movedAt)))
+    elseif breaking then
         return breaking, math.max(0, math.ceil(C.WARNING - (GetTime() - breakAt)))
     end
 end
@@ -200,13 +206,86 @@ local function brokenRule(role)
     end
 end
 
-local function checkPlayer(role)
+---------------------------------------------------------------- freeze in place
+
+-- Hiders once the seekers are let loose, and seekers while their screen is black.
+local function frozen(phase, role)
+    return (phase == "seeking" and role == "H") or (phase == "hiding" and role == "S")
+end
+
+function Watch.Strikes()
+    local round = ns.Game.Round()
+    return round and strikesFor == round.id and strikes or 0
+end
+
+local function movingNow()
+    local ok, current = pcall(GetUnitSpeed, "player")
+    current = ok and ns.Plain(current)
+    return type(current) == "number" and current > 0
+end
+
+local function here()
+    local x, y = ns.Roster.Position("player")
+    return x and { x = x, y = y } or true
+end
+
+-- Walked off the spot: further than FREEZE_YARDS, flat. Without a position, any movement at all.
+local function offSpot()
+    local x, y = ns.Roster.Position("player")
+    if not x then
+        return movingNow()
+    elseif type(spot) ~= "table" then -- positions just came back: the spot is here
+        spot = { x = x, y = y }
+        return false
+    end
+    return (x - spot.x) ^ 2 + (y - spot.y) ^ 2 > C.FREEZE_YARDS ^ 2
+end
+
+-- Strikes one and two give a countdown to stop; still moving when it ends, or a third strike, disqualifies.
+-- Returns true if this player was disqualified.
+local function checkFreeze()
+    local round = ns.Game.Round()
+    if strikesFor ~= round.id then
+        strikes, strikesFor = 0, round.id
+    end
+    if movedAt then
+        if GetTime() - movedAt < movedFor then
+            return false
+        end
+        movedAt = nil
+        if movingNow() then
+            ns.Game.Break("moved")
+            return true
+        end
+        spot = here() -- stopped in time: wherever they stopped is the new spot
+    elseif not spot then
+        spot = here()
+    elseif offSpot() then
+        strikes = strikes + 1
+        if strikes > #C.STRIKES then
+            ns.Game.Break("moved")
+            return true
+        end
+        movedAt, movedFor = GetTime(), C.STRIKES[strikes]
+        PlaySound(SOUNDKIT.RAID_WARNING)
+    end
+    return false
+end
+
+local function checkPlayer(role, phase)
     if Ask(UnitIsDeadOrGhost, "player") and not Ask(UnitIsFeignDeath, "player") then
         breaking, breakAt = nil, nil
         if role == "H" then
             ns.Game.Break("died")
         end
         return
+    end
+    if frozen(phase, role) then
+        if checkFreeze() then
+            return
+        end
+    else
+        spot, movedAt = nil, nil
     end
     local rule = brokenRule(role)
     if not rule then
@@ -229,7 +308,7 @@ end
 function Watch.Tick()
     local phase, role = ns.Game.Phase(), ns.Game.MyRole()
     if (role == "H" or role == "S") and (phase == "hiding" or phase == "seeking") then
-        checkPlayer(role)
+        checkPlayer(role, phase)
     else
         breaking, breakAt = nil, nil
     end

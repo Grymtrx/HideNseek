@@ -22,6 +22,7 @@ local CHEATS = {
     focus = "set a hider as focus",
     follow = "followed a hider",
     bounds = "went out of bounds",
+    moved = "moved while frozen",
 }
 
 function Announce.IsCheat(reason)

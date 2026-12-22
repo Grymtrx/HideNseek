@@ -30,10 +30,11 @@ New-Item -ItemType Junction -Path "C:\Program Files (x86)\World of Warcraft\_for
 1. Get everyone into one raid, standing near each other.
 2. The raid leader or an assistant types `/hns` and clicks **Turn on**. For a play area, they stand in the middle, click **Drop waypoint**, type a boundary in yards (20 or more). Leave it empty for no boundary. Everyone in the raid gets a small **Waypoint** box straight away, showing how far they are (`Waypoint: 142 / 200 yds`, red while outside), so they can walk in before the ready check.
 3. Click **Open ready check**. Teams are random. Everyone clears their target (Escape) and clicks **Ready**, which also turns the addon on for them.
-4. Hiders get 30 seconds. Seekers see a black screen.
-5. Seekers have 5 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
-6. Hiders still hidden at 0:00 win. If everyone's found, the seekers win. If there are no seekers left, the hiders still hidden win straight away.
-7. When it's over, the raid leader or an assistant clicks **New round** on the scoreboard to go again.
+4. Hiders get 30 seconds. Seekers see a black screen, and stay where they are.
+5. When the 30 seconds are up, hiders see **FREEZE IN PLACE** and must stay on their spot until they're found.
+6. Seekers have 5 minutes. Click a hider's character within 5 yards to find them, and they become a seeker.
+7. Hiders still hidden at 0:00 win. If everyone's found, the seekers win. If there are no seekers left, the hiders still hidden win straight away.
+8. When it's over, the raid leader or an assistant clicks **New round** on the scoreboard to go again.
 
 Everyone moves on foot, at running speed. Seekers can click a hider from further away: it counts once they get within 5 yards, if that hider is still their target.
 
@@ -83,6 +84,14 @@ Breaking a rule shows a big warning with a 5-second countdown. Stop in time and 
 - no mounts, at any speed, and no flight paths
 - with a play area: no further from the waypoint than the boundary, and no other zone. The scoreboard shows how far you are, like `142 / 200 yds`, red near the edge. Height doesn't count
 
+**Frozen:** hiders from the end of hiding until they're found, and seekers while their screen is black. Turning, looking around and jumping in place are fine; walking more than 2 yards off your spot is a strike:
+
+1. YOU MOVED, with 5 seconds to stop. Still moving when it ends is a DQ.
+2. The same, with 3 seconds.
+3. Disqualified straight away.
+
+A strike is used up even if you stop in time, and wherever you stop is your new spot.
+
 **Hiders:**
 
 - no stealth, Shadowmeld, invisibility potions or cloaking devices
@@ -120,6 +129,9 @@ The tests can't check these. Try them in your next round:
 - [ ] The haunted look: red titles in the spooky font, the glow, the eyes
 - [ ] Drop waypoint shows everyone the Waypoint box, and the distance counts up as you walk away
 - [ ] Walking past the boundary gives OUT OF BOUNDS
+- [ ] FREEZE IN PLACE shows, and walking off your spot gives the strikes
+- [ ] Turning and jumping in place don't give a strike
+- [ ] Seekers get a strike for walking during the black screen
 
 ## Tests
 
