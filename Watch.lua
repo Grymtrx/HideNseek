@@ -16,13 +16,12 @@ local tagged             -- the hider this seeker clicked, and still has targete
 local unclear            -- a hider this seeker targeted with a click that might have been meant for them
 local following          -- who this player is following
 local breaking, breakAt  -- the rule this player is breaking, and since when
-local spot               -- where this player froze: { x, y }, or true when positions are unknown
-local strikes, strikesFor = 0, nil -- this round's freeze strikes, and the round they're for
 local movedAt, movedFor  -- the freeze countdown: since when, and how long
+local lastSpot           -- where this player was half a second before the countdown ends
 
+-- Not the freeze: it carries on through phase and role changes on its own terms (see freeze in place).
 function Watch.Reset()
     tagged, unclear, breaking, breakAt = nil, nil, nil, nil
-    spot, movedAt, movedFor = nil, nil, nil
 end
 
 -- The rule being broken and the seconds left to stop, or nil. A freeze countdown comes first.
@@ -213,9 +212,23 @@ local function frozen(phase, role)
     return (phase == "seeking" and role == "H") or (phase == "hiding" and role == "S")
 end
 
+local STILL = 0.5 -- seconds, and yards: moving less than this in the last half second is standing still
+
+-- Kept on the round, which is saved, so a reload keeps the strikes and the spot. A new phase or role means a
+-- new spot: freeze.key says which one it's for.
+local function state(round, phase, role)
+    round.freeze = round.freeze or { strikes = 0 }
+    local freeze = round.freeze
+    if freeze.key ~= phase .. role then
+        freeze.key, freeze.spot = phase .. role, nil
+        movedAt, lastSpot = nil, nil
+    end
+    return freeze
+end
+
 function Watch.Strikes()
     local round = ns.Game.Round()
-    return round and strikesFor == round.id and strikes or 0
+    return round and round.freeze and round.freeze.strikes or 0
 end
 
 local function movingNow()
@@ -229,44 +242,58 @@ local function here()
     return x and { x = x, y = y } or true
 end
 
+local function apart(a, b)
+    return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+end
+
 -- Walked off the spot: further than FREEZE_YARDS, flat. Without a position, any movement at all.
-local function offSpot()
-    local x, y = ns.Roster.Position("player")
-    if not x then
+local function offSpot(freeze)
+    local now = here()
+    if now == true then
         return movingNow()
-    elseif type(spot) ~= "table" then -- positions just came back: the spot is here
-        spot = { x = x, y = y }
+    elseif type(freeze.spot) ~= "table" then -- positions just came back: the spot is here
+        freeze.spot = now
         return false
     end
-    return (x - spot.x) ^ 2 + (y - spot.y) ^ 2 > C.FREEZE_YARDS ^ 2
+    return apart(now, freeze.spot) > C.FREEZE_YARDS
+end
+
+-- Still moving as a countdown ends: by position if there is one, so jumping or turning in place isn't moving.
+local function stillMoving()
+    local now = here()
+    if now == true or type(lastSpot) ~= "table" then
+        return movingNow()
+    end
+    return apart(now, lastSpot) > STILL
 end
 
 -- Strikes one and two give a countdown to stop; still moving when it ends, or a third strike, disqualifies.
 -- Returns true if this player was disqualified.
-local function checkFreeze()
-    local round = ns.Game.Round()
-    if strikesFor ~= round.id then
-        strikes, strikesFor = 0, round.id
-    end
+local function checkFreeze(phase, role)
+    local freeze = state(ns.Game.Round(), phase, role)
     if movedAt then
-        if GetTime() - movedAt < movedFor then
+        local gone = GetTime() - movedAt
+        if gone >= movedFor - STILL and not lastSpot then
+            lastSpot = here()
+        end
+        if gone < movedFor then
             return false
         end
         movedAt = nil
-        if movingNow() then
+        if stillMoving() then
             ns.Game.Break("moved")
             return true
         end
-        spot = here() -- stopped in time: wherever they stopped is the new spot
-    elseif not spot then
-        spot = here()
-    elseif offSpot() then
-        strikes = strikes + 1
-        if strikes > #C.STRIKES then
+        freeze.spot = here() -- stopped in time: wherever they stopped is the new spot
+    elseif not freeze.spot then
+        freeze.spot = here()
+    elseif offSpot(freeze) then
+        freeze.strikes = freeze.strikes + 1
+        if freeze.strikes > #C.STRIKES then
             ns.Game.Break("moved")
             return true
         end
-        movedAt, movedFor = GetTime(), C.STRIKES[strikes]
+        movedAt, movedFor, lastSpot = GetTime(), C.STRIKES[freeze.strikes], nil
         PlaySound(SOUNDKIT.RAID_WARNING)
     end
     return false
@@ -281,11 +308,11 @@ local function checkPlayer(role, phase)
         return
     end
     if frozen(phase, role) then
-        if checkFreeze() then
+        if checkFreeze(phase, role) then
             return
         end
     else
-        spot, movedAt = nil, nil
+        movedAt = nil
     end
     local rule = brokenRule(role)
     if not rule then
@@ -310,7 +337,7 @@ function Watch.Tick()
     if (role == "H" or role == "S") and (phase == "hiding" or phase == "seeking") then
         checkPlayer(role, phase)
     else
-        breaking, breakAt = nil, nil
+        breaking, breakAt, movedAt = nil, nil, nil
     end
     if tagged then
         if not seekingNow() or not ns.Game.IsHider(tagged) or ns.Roster.GUID("target") ~= tagged then

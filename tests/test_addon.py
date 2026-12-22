@@ -356,6 +356,19 @@ def test_a_find_from_far_away_is_refused():
     assert raid.agreed() == (2, 2)
 
 
+def test_a_late_refusal_still_wins():
+    raid = Raid(count=3, seekers=2)  # P2 is the last hider, 200 yards from P0
+    raid.seek()
+    raid[2].stub.throttled = True  # P2's answer is held up
+    raid.forge(claim_text(raid, 0, 2), "P0-Og")
+    raid.run(3.3)
+    raid[2].stub.throttled = False
+    raid.run(6)
+    assert {c.result() for c in raid.all()} == {None}  # the round goes on everywhere
+    assert raid.agreed() == (1, 2)
+    assert raid.about("too far away")
+
+
 def test_a_find_just_past_five_yards_is_allowed_for_lag():
     raid = Raid()
     raid.seek()
@@ -590,12 +603,73 @@ def test_moving_gives_three_strikes():
     assert "P1 Og is disqualified: rule violation (moved while frozen)" in raid.said
 
 
+def walk(raid, i, seconds, step=0.7):
+    """Keeps walking: a little further every tick."""
+    for _ in range(round(seconds / STEP)):
+        move(raid, i, step)
+        raid.run(STEP)
+
+
 def test_still_moving_when_the_countdown_ends_disqualifies():
     raid = Raid()
     raid.seek()
-    move(raid, 1, 3)
-    raid.run(5.5)
+    walk(raid, 1, 5.5)
     assert raid[1].role == "D"
+
+
+def test_jumping_when_the_countdown_ends_is_fine():
+    raid = Raid()
+    raid.seek()
+    move(raid, 1, 3)
+    raid.run(1)
+    fast(raid[1], current=7)  # stopped on the new spot, but jumping: speed above 0, position unchanged
+    raid.run(5)
+    assert raid[1].role == "H" and raid[1].ns.Watch.Strikes() == 1
+
+
+def test_walking_into_the_round_is_one_strike():
+    raid = Raid(start=False)
+    raid.open()
+    raid.ready()
+    while raid.lead.phase != "hiding":
+        walk(raid, 0, STEP)
+    walk(raid, 0, 1.5)  # the seeker is still walking when the screen goes black
+    rule, _ = raid.lead.ns.Watch.Warning()
+    assert raid.lead.ns.Watch.Strikes() == 1 and rule == "moved"
+
+
+def test_a_refused_find_does_not_cancel_a_countdown():
+    raid = Raid()
+    raid.seek()
+    move(raid, 1, 3)
+    raid.run(0.5)
+    raid.forge(claim_text(raid, 0, 1), "P0-Og")  # refused: P0 is far away
+    raid.run(1)
+    rule, _ = raid[1].ns.Watch.Warning()
+    assert raid[1].ns.Watch.Strikes() == 1 and rule == "moved"
+
+
+def test_a_countdown_ends_with_the_round():
+    raid = Raid()
+    raid.seek()
+    move(raid, 1, 3)
+    raid.run(1)
+    raid.lead.slash("stop")
+    raid.run(1)
+    assert raid[1].ns.Watch.Warning() is None and not raid[1].g.HideNseekAlert.shown
+
+
+def test_strikes_survive_a_reload():
+    raid = Raid()
+    raid.seek()
+    move(raid, 1, 3)
+    raid.run(1)
+    fast(raid[1], current=0)
+    raid.run(5)
+    assert raid[1].ns.Watch.Strikes() == 1
+    raid.log_in(1, raid.log_out(1))
+    raid.run(2)
+    assert raid[1].ns.Watch.Strikes() == 1
 
 
 def test_jumping_in_place_is_not_moving():
@@ -868,7 +942,7 @@ def test_coming_back_to_a_round_won_while_away():
     raid.sync()
     raid.run(1)
     raid.catch(1, 4)
-    raid.run(6)
+    raid.run(9)  # never answered, so the round waits a little longer for a refusal
     assert raid.lead.result() == "seekers"
     raid.log_in(4, away)
     raid.run(3)

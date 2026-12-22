@@ -735,11 +735,12 @@ function handlers.CLAIM(roundId, sender, hider, rev, sent)
     if not (Round.Claim(r, hider, rev, sender, sent, now()) and hider == Roster.Me()) then
         return
     end
-    -- This player's own word decides: a find from clearly too far away is refused, with a new number that
-    -- keeps them hiding everywhere. A position nobody can read is no reason to refuse.
+    -- This player's own word decides: a find from clearly too far away is refused. Two numbers up, so it still
+    -- wins on addons that gave up waiting and counted the find (they used one up). A position nobody can read
+    -- is no reason to refuse.
     local yards = Roster.Distance(sender)
     if yards and yards > C.FIND_YARDS + C.FIND_SLACK then
-        changeMe("H", "refused")
+        change(Roster.Me(), "H", r.players[Roster.Me()].rev + 2, "refused", sender, true)
         ns.Print(("%s's find was refused: they were %s."):format(Roster.Name(sender),
             yards == math.huge and "on another continent" or ("%d yards away"):format(math.floor(yards + 0.5))))
     else
@@ -983,6 +984,7 @@ local function tickPlaying()
     checkQuiet()
     for _, claim in ipairs(Round.DueClaims(r, now())) do
         change(claim.hider, "S", claim.rev + 1, "found", claim.by)
+        r.assumedAt = now() -- the hider never answered: they may yet refuse it
     end
     if now() >= nextBeat then
         sendStatus(false)

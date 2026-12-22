@@ -145,7 +145,9 @@ function Round.Finish(r, now)
         return nil
     end
     local hiders, seekers = Round.Count(r)
-    if hiders == 0 then
+    if hiders == 0 and r.assumedAt and now < r.assumedAt + C.CLAIM_WAIT then
+        return nil -- the last find was never answered: give a late refusal time to land
+    elseif hiders == 0 then
         r.result = "seekers"
     elseif seekers == 0 then
         r.result = "hiders" -- the last seeker cheated or left: whoever is still hidden wins

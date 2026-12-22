@@ -39,6 +39,8 @@ function Announce.Change(name, reason, byName, role)
         return name .. " logged out or turned off HideNseek, and is now a seeker."
     elseif reason == "died" then
         return name .. " died and is now a seeker."
+    elseif reason == "refused" then
+        return name .. " is still hiding: " .. byName .. "'s find was from too far away."
     elseif reason == "undo" then
         return name .. (role == "S" and " is a seeker again." or " is a hider again.")
     end
